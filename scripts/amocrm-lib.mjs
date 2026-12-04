@@ -58,7 +58,11 @@ export function httpsGet(url, headers, proxyUrl, timeoutMs = 60000, method = 'GE
   });
 }
 
-export function amoClient({baseUrl, token, proxyUrl = '', minIntervalMs = 160, retries = 8, get = httpsGet, transport = (url, headers, proxy, method, body) => httpsGet(url, headers, proxy, 60000, method, body), log = () => {}} = {}) {
+// Reads (GET) wait requestTimeoutMs for a silent connection (AMO_REQUEST_TIMEOUT_MS, 15 s by default):
+// a connection through the proxy sometimes hangs for good, and it is faster to drop it and ask again.
+// The limit is on silence, not on the whole answer: a long page that keeps coming is not cut.
+// Writes keep 60 s — a POST is not repeated, so it should not be dropped while amoCRM still works on it.
+export function amoClient({baseUrl, token, proxyUrl = '', minIntervalMs = 160, retries = 8, requestTimeoutMs = Number(process.env.AMO_REQUEST_TIMEOUT_MS) || 15000, get = (url, headers, proxy, timeoutMs = requestTimeoutMs, ...rest) => httpsGet(url, headers, proxy, timeoutMs, ...rest), transport = (url, headers, proxy, method, body) => httpsGet(url, headers, proxy, 60000, method, body), log = () => {}} = {}) {
   if (!baseUrl || !token) throw new Error('Нужны AMO_BASE_URL (https://<поддомен>.amocrm.ru) и AMO_ACCESS_TOKEN (долгосрочный токен интеграции)');
   const base = new URL(baseUrl);
   if (base.protocol !== 'https:') throw new Error('AMO_BASE_URL должен начинаться с https://');
@@ -85,7 +89,8 @@ export function amoClient({baseUrl, token, proxyUrl = '', minIntervalMs = 160, r
       } catch (error) {
         if (attempt >= retries) throw new Error(`${url.pathname}: ${error.message}`);
         log(`  сеть: ${error.message}, повтор ${attempt}`);
-        await sleep(Math.min(30000, 1000 * 2 ** (attempt - 1)));
+        // A hung connection already cost its timeout: ask again after a second. Other errors back off.
+        await sleep(/timeout/i.test(error.message) ? 1000 : Math.min(30000, 1000 * 2 ** (attempt - 1)));
         continue;
       }
       if (response.status === 204) return null;
