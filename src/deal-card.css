@@ -32,3 +32,7 @@
 .board-summary-forecast small{font-size:12px;color:#5c6870}
 .board-summary-forecast b{white-space:nowrap}
 @media(max-width:760px){.board-summary{padding:10px 12px;gap:10px;overflow-x:auto}.board-summary>div{flex:0 0 auto}}
+
+.deal-card .card-data-row:has(>.card-source){flex-wrap:wrap;white-space:normal;gap:3px}
+.deal-card .card-data-row>.card-source{max-width:100%}
+.deal-card .card-data-row:has(>.card-source)>.card-tags{width:100%;margin-left:0;flex:1 1 100%}

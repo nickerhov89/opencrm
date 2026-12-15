@@ -1,3 +1,4 @@
+import {formatDateTime} from './date-time.js';
 import React,{useEffect,useState} from 'react';
 import {KeyRound,LogOut,ShieldCheck} from 'lucide-react';
 import './security.css';
@@ -5,11 +6,11 @@ import './security.css';
 const groupSecret=secret=>secret.replace(/(.{4})/g,'$1 ').trim();
 
 export default function SecuritySettings({auth,api,onError,onAuthChange}){
-  const [sessions,setSessions]=useState(null);
+  const [sessions,setSessions]=useState(null),[sessionItems,setSessionItems]=useState([]);
   const [passwordForm,setPasswordForm]=useState({current_password:'',new_password:'',repeat:'',code:''});
   const [twoFactor,setTwoFactor]=useState({enabled:!!auth.totp_enabled,step:'idle',password:'',code:'',secret:'',url:''});
   const [busy,setBusy]=useState(''),[notice,setNotice]=useState('');
-  const loadSessions=()=>api('/me/sessions').then(data=>setSessions(data.active)).catch(onError);
+  const loadSessions=()=>api('/me/sessions').then(data=>{setSessions(data.active);setSessionItems(data.items||[])}).catch(onError);
   useEffect(()=>{loadSessions()},[]);
   const act=async(key,work)=>{setBusy(key);setNotice('');try{await work()}catch(error){onError(error)}finally{setBusy('')}};
   const changePassword=event=>{event.preventDefault();if(passwordForm.new_password!==passwordForm.repeat){onError(new Error('Новые пароли не совпадают'));return}
@@ -37,6 +38,6 @@ export default function SecuritySettings({auth,api,onError,onAuthChange}){
       {!twoFactor.enabled&&twoFactor.step==='confirm'&&<form onSubmit={confirmTwoFactor}><div className="security-secret"><p>1. Добавьте аккаунт в приложении вручную и введите этот ключ (тип — по времени):</p><code aria-label="Секретный ключ">{groupSecret(twoFactor.secret)}</code><p>На телефоне можно открыть ссылку сразу в приложении: <a href={twoFactor.url}>добавить в аутентификатор</a>.</p><p>2. Введите шестизначный код, который покажет приложение.</p></div><div className="settings-form-row"><label htmlFor="security-2fa-code">Код из приложения</label><input id="security-2fa-code" autoFocus inputMode="numeric" autoComplete="one-time-code" required maxLength={7} value={twoFactor.code} onChange={event=>set2fa('code',event.target.value)} placeholder="123 456"/></div><div className="settings-save security-actions"><button type="button" onClick={()=>setTwoFactor(current=>({...current,step:'idle',secret:'',url:'',code:''}))}>Отмена</button><button className="blue-btn" disabled={busy==='2fa'}>ВКЛЮЧИТЬ</button></div></form>}
       {twoFactor.enabled&&<form onSubmit={disableTwoFactor}><div className="settings-form-row"><label htmlFor="security-off-pass">Текущий пароль</label><input id="security-off-pass" type="password" autoComplete="current-password" required maxLength={1024} value={twoFactor.password} onChange={event=>set2fa('password',event.target.value)}/></div><div className="settings-form-row"><label htmlFor="security-off-code">Код из приложения</label><input id="security-off-code" inputMode="numeric" autoComplete="one-time-code" required maxLength={7} value={twoFactor.code} onChange={event=>set2fa('code',event.target.value)} placeholder="123 456"/></div><div className="settings-save"><button className="danger-btn" disabled={busy==='2fa'}>ВЫКЛЮЧИТЬ 2FA</button></div></form>}
     </section>
-    <section className="settings-card"><div className="settings-card-title"><div><h2><LogOut size={16}/> Сеансы</h2><p>Активных входов в вашу учётную запись: {sessions??'…'}. Если потеряли ноутбук или телефон, завершите остальные сеансы.</p></div><button type="button" className="security-link" disabled={busy==='sessions'} onClick={revokeOthers}>Выйти на других устройствах</button></div></section>
+    <section className="settings-card"><div className="settings-card-title"><div><h2><LogOut size={16}/> Сеансы</h2><p>Активных входов в вашу учётную запись: {sessions??'…'}. Если потеряли ноутбук или телефон, завершите остальные сеансы.</p></div><button type="button" className="security-link" disabled={busy==='sessions'} onClick={revokeOthers}>Выйти на других устройствах</button></div><div className="security-sessions">{sessionItems.map(item=><div className="settings-form-row" key={item.id}><span><b>{item.current?'Текущее устройство':item.user_agent||'Неизвестное устройство'}</b><br/>{item.ip||'IP неизвестен'} · Вход: {formatDateTime(new Date(item.created_at))}</span>{!item.current&&<button className="security-link" disabled={!!busy} onClick={()=>act('sessions',async()=>{await api('/me/sessions/'+item.id,{method:'DELETE'});await loadSessions()})}>Завершить сеанс</button>}</div>)}</div></section>
   </div>;
 }

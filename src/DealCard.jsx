@@ -1,8 +1,9 @@
+import {formatTimestamp,parseTimestamp} from './date-time.js';
 import React from 'react';
 import {defaultDealCardFields} from './deal-card-layout.js';
 import './deal-card.css';
 
-const parseStamp=value=>value?new Date(String(value).includes('T')?value:String(value).replace(' ','T')+'Z'):null;
+const parseStamp=parseTimestamp;
 const sameDay=(left,right)=>left.getFullYear()===right.getFullYear()&&left.getMonth()===right.getMonth()&&left.getDate()===right.getDate();
 const shortDate=date=>date.toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric'});
 const time=date=>date.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
@@ -34,11 +35,12 @@ export default function DealCard({deal,onOpen,onDragStart,onDragEnd,dragging=fal
   const caption=deal.contact_name&&deal.company_name&&deal.company_name!==deal.contact_name?`${person}, ${deal.company_name}`:person;
   const renderField=key=>{
     if(key==='client')return <span className="card-client" title={caption}>{showAvatar&&<i className="card-client-avatar" aria-hidden="true">{person.trim().slice(0,1).toLocaleUpperCase('ru-RU')}</i>}<span className="card-client-label">{caption}</span>{deal.contact_count>1&&<em>+{deal.contact_count-1}</em>}</span>;
+    if(key==='created')return <small className="card-updated">{formatTimestamp(deal.created_at,{day:'2-digit',month:'2-digit',year:'numeric'})}</small>;
     if(key==='updated')return <small className="card-updated">{updatedLabel(deal.updated_at)}</small>;
     if(key==='owner')return <span className="card-owner-name">{deal.owner_name||'Без ответственного'}</span>;
     if(key==='amount')return Number(deal.amount)>0?<b className="card-amount">{money(deal.amount)}</b>:null;
     if(key==='source'){const value=deal.source||sourceField(customFields,customValues);return value?<span className="card-source">{value}</span>:null}
-    if(key==='tags')return <span className="card-tags">{tags.slice(0,2).map(tag=><span className="card-tag" key={tag}>{tag}</span>)}{tags.length>2&&<span className="card-extra-tags">+{tags.length-2}</span>}{!tags.length&&'Без тегов'}</span>;
+    if(key==='tags')return <span className="card-tags">{tags.slice(0,2).map(tag=><span className="card-tag" key={tag}>{tag}</span>)}{tags.length>2&&<span className="card-extra-tags">+{tags.length-2}</span>}</span>;
     if(key==='task')return status?<span className={'card-task-status '+status.kind} title={`${deal.open_tasks_count} ${taskNoun(deal.open_tasks_count)}${deal.overdue_tasks_count?`, просрочено: ${deal.overdue_tasks_count}`:''}`}><i/>{status.label}</span>:<span className="card-no-task">Нет задач</span>;
     if(key==='last_communication')return deal.last_communication_text?<span className="card-last-communication" title={deal.last_communication_text}><small>{({call:'Звонок',email:'Письмо',message:'Сообщение'})[deal.last_communication_kind]||'Контакт'}:</small> {deal.last_communication_text}</span>:null;
     if(key.startsWith('field:')){const id=Number(key.slice(6)),field=customFields.find(item=>item.id===id&&item.entity_type==='deal');if(!field)return null;const raw=customValues[id]||'',display=field.field_type==='date'&&/^\d{4}-\d{2}-\d{2}$/.test(raw)?new Date(raw+'T00:00:00').toLocaleDateString('ru-RU'):raw||'—';return <span className="card-custom-field" title={`${field.name}: ${display}`}><small>{field.name}:</small> {display}</span>}

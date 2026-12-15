@@ -83,7 +83,7 @@ test('mail section: folders, read marks, new letters and the «Сообщени�
     assert.deepEqual(await subjects('folder=all&q=%D1%81%D1%87%D1%91%D1%82'), ['Re: Счёт', 'Счёт'], 'search in the subject');
     assert.deepEqual(await subjects('folder=all&q=spam.test'), ['Рассылка'], 'search in the sender');
     assert.equal((await call('/api/mail/emails?folder=all&limit=2')).more, true);
-    await call('/api/mail/emails?folder=trash', {status: 400});
+    await call('/api/mail/emails?folder=invalid', {status: 400});
     assert.equal((await call('/api/mail/summary')).unread, 2);
 
     // The employee with access to own deals sees only the letters of those deals.

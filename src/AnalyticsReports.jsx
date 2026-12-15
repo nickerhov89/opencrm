@@ -1,3 +1,4 @@
+import {formatDateTime} from './date-time.js';
 import React, {useEffect, useState} from 'react';
 import {ChevronLeft, ChevronRight, Download, Play, Settings2} from 'lucide-react';
 import './analytics-reports.css';
@@ -13,7 +14,7 @@ const short = seconds => {
   const s = Math.max(0, Math.round(Number(seconds) || 0));
   return s >= 3600 ? length(s) : `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 };
-const when = value => new Date(`${String(value).replace(' ', 'T')}Z`).toLocaleString('ru-RU', {day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'});
+const when = formatDateTime;
 const monthName = month => new Date(`${month}-15T12:00:00`).toLocaleDateString('ru-RU', {month: 'long', year: 'numeric'});
 const shiftMonth = (month, by) => { const date = new Date(`${month}-15T12:00:00`); date.setMonth(date.getMonth() + by); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`; };
 const thisMonth = () => { const date = new Date(); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`; };

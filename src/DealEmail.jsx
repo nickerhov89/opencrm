@@ -1,9 +1,12 @@
-import React, {useState} from 'react';
+import {formatTimestamp,parseTimestamp} from './date-time.js';
+import EmailEditor from './EmailEditor.jsx';
+import {appPath} from './app-base.js';
+import React, {useState,useEffect} from 'react';
 import {Mail, MailOpen, Paperclip, Reply, ReplyAll, Send, X} from 'lucide-react';
 import './deal-email.css';
 
-const parseStamp=s=>s?new Date(s.includes('T')?s:s.replace(' ','T')+'Z'):null;
-const dt=s=>s?parseStamp(s).toLocaleString('ru-RU',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'}):'';
+const parseStamp=parseTimestamp;
+const dt=s=>formatTimestamp(s,{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'});
 const person=item=>item?.name?`${item.name} <${item.address}>`:item?.address||'';
 const size=bytes=>bytes>=1048576?`${(bytes/1048576).toFixed(1)} МБ`:bytes>=1024?`${Math.round(bytes/1024)} КБ`:`${bytes} Б`;
 const splitList=text=>text.split(/[,;\s]+/).map(item=>item.trim()).filter(Boolean);
@@ -21,14 +24,15 @@ export function replyDefaults(item,all){
 
 export function ReplyForm({item,all,onSend,onCancel}){
   const defaults=replyDefaults(item,all);
-  const [to,setTo]=useState(defaults.to.join(', ')),[cc,setCc]=useState(defaults.cc.join(', ')),[text,setText]=useState(''),[quote,setQuote]=useState(true),[busy,setBusy]=useState(false);
-  const submit=async event=>{event.preventDefault();if(busy||!text.trim())return;setBusy(true);try{const ok=await onSend({text,to:splitList(to),cc:splitList(cc),reply_all:all,quote});if(ok)onCancel()}finally{setBusy(false)}};
+  const [to,setTo]=useState(defaults.to.join(', ')),[cc,setCc]=useState(defaults.cc.join(', ')),[text,setText]=useState(''),[readingFiles,setReadingFiles]=useState(false),[attachments,setAttachments]=useState([]),[error,setError]=useState(''),[quote,setQuote]=useState(true),[busy,setBusy]=useState(false);
+  useEffect(()=>{fetch(appPath('/api/me')).then(response=>response.ok?response.json():null).then(user=>{if(user?.email_signature)setText(current=>current||'\n\n'+user.email_signature)}).catch(()=>{})},[]);
+  const submit=async event=>{event.preventDefault();if(busy||readingFiles||!text.trim())return;setBusy(true);try{const ok=await onSend({text,attachments,to:splitList(to),cc:splitList(cc),reply_all:all,quote});if(ok)onCancel()}finally{setBusy(false)}};
   return <form className="deal-email-reply" onSubmit={submit}>
     <label><span>Кому</span><input value={to} onChange={event=>setTo(event.target.value)} required aria-label="Кому"/></label>
     <label><span>Копия</span><input value={cc} onChange={event=>setCc(event.target.value)} aria-label="Копия"/></label>
     <div className="deal-email-reply-subject">Тема: {/^\s*(re|ответ)\s*(\[\d+\])?\s*:/i.test(item.subject)?item.subject:`Re: ${item.subject}`} · с ящика {item.mailbox}</div>
-    <textarea autoFocus rows={5} value={text} onChange={event=>setText(event.target.value)} placeholder="Текст ответа" aria-label="Текст ответа" required/>
-    <div className="deal-email-reply-actions"><label><input type="checkbox" checked={quote} onChange={event=>setQuote(event.target.checked)}/> Цитировать письмо</label><button type="button" onClick={onCancel}><X size={14}/> Отмена</button><button className="blue-btn" disabled={busy||!text.trim()}><Send size={14}/> {busy?'Отправляем…':'Отправить'}</button></div>
+    <EmailEditor text={text} onText={setText} attachments={attachments} onAttachments={setAttachments} onBusy={setReadingFiles} onError={error=>setError(error.message)} autoFocus/>{error&&<p role="alert">{error}</p>}
+    <div className="deal-email-reply-actions"><label><input type="checkbox" checked={quote} onChange={event=>setQuote(event.target.checked)}/> Цитировать письмо</label><button type="button" onClick={onCancel}><X size={14}/> Отмена</button><button className="blue-btn" disabled={busy||readingFiles||!text.trim()}><Send size={14}/> {busy?'Отправляем…':'Отправить'}</button></div>
   </form>;
 }
 

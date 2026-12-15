@@ -1,3 +1,4 @@
+import {formatDateTime} from './date-time.js';
 import React, {useEffect, useRef, useState} from 'react';
 import {Download, FileText, Paperclip, Upload, X} from 'lucide-react';
 import './files.css';
@@ -5,7 +6,7 @@ import {appPath} from './app-base.js';
 
 const labels={deal:'Сделка',contact:'Контакт',company:'Компания'};
 const size=bytes=>bytes<1024?`${bytes} Б`:bytes<1048576?`${Math.round(bytes/1024)} КБ`:`${(bytes/1048576).toFixed(1)} МБ`;
-const date=value=>value?new Date(value.replace(' ','T')).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'—';
+const date=formatDateTime;
 
 export default function FilesView({api,search,onOpen,onError,onCount,uploadOpen,onCloseUpload}){
   const [page,setPage]=useState(1),[kind,setKind]=useState('all'),[result,setResult]=useState({items:[],total:0,pages:1}),[reload,setReload]=useState(0);

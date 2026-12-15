@@ -20,7 +20,7 @@ export function registerNotifications(app, db, {auth}) {
     }
     const scope = admin ? '1=1' : `e.deal_id IN (SELECT d.id FROM deals d WHERE d.deleted_at IS NULL AND d.owner_id=?)`;
     const letters = await db.prepare(`SELECT e.id,e.subject,e.from_address,e.from_name,e.body,e.sent_at,e.deal_id,d.name deal_name FROM emails e LEFT JOIN deals d ON d.id=e.deal_id
-      WHERE e.direction='incoming' AND e.read_at IS NULL AND e.sent_at>=? AND ${scope} ORDER BY e.sent_at DESC LIMIT 100`).all(iso(week).slice(0, 19).replace('T', ' '), ...(admin ? [] : [user.id]));
+      WHERE e.deleted_at IS NULL AND e.direction='incoming' AND e.read_at IS NULL AND e.sent_at>=? AND ${scope} ORDER BY e.sent_at DESC LIMIT 100`).all(iso(week).slice(0, 19).replace('T', ' '), ...(admin ? [] : [user.id]));
     for (const letter of letters) items.push({id: `email:${letter.id}`, kind: 'email', title: letter.subject || 'Без темы', text: `От: ${letter.from_name ? `${letter.from_name} <${letter.from_address}>` : letter.from_address}`, subtitle: [letter.deal_name, letter.body.replace(/\s+/g, ' ').slice(0, 120)].filter(Boolean).join(' · '), at: letter.sent_at, deal_id: letter.deal_id, email_id: letter.id});
     for (const message of await unreadChat(db, user.id, iso(new Date(now.getTime() - 30 * 864e5)).slice(0, 19).replace('T', ' ')))
       items.push({id: `chat:${message.id}`, kind: 'chat', title: `Чат: ${message.deal_name}`, text: `${message.author || 'Сотрудник'}: ${message.body.replace(/\s+/g, ' ').slice(0, 160)}`, subtitle: '', at: message.created_at, deal_id: message.deal_id});
