@@ -3,6 +3,7 @@ import CustomValueInput from './CustomValueInput.jsx';
 import './deal-list.css';
 import {lossReasons} from './loss-reasons.js';
 import {sortDeals} from './deal-table-sort.js';
+import {assignableUsers} from './access.js';
 
 const defaults=['name','contact','company','stage','amount'];
 const money=value=>new Intl.NumberFormat('ru-RU').format(Number(value)||0)+' ₽';
@@ -46,7 +47,7 @@ export default function DealTable({deals,onOpen,api,users,auth,onError,onBulk,cu
       try{const stages=await api('/stages?pipeline_id='+[...pipelines][0]);setStageOptions(stages);setTarget(String(stages.find(stage=>stage.kind==='active')?.id||stages[0]?.id||''));setLossReason('')}catch(error){onError(error);return}
     }else if(kind==='field'){
       try{const fields=await api('/custom-fields?entity_type=deal');if(!fields.length){onError(new Error('Сначала создайте дополнительное поле сделки в настройках'));return}setFieldOptions(fields);setTarget(String(fields[0].id));setFieldValue('')}catch(error){onError(error);return}
-    }else if(kind==='owner')setTarget(String(auth.role!=='admin'&&auth.deal_access==='own'?auth.id:users[0]?.id||''));
+    }else if(kind==='owner')setTarget(String(assignableUsers(auth,users,'deal')[0]?.id||''));
     else if(kind==='tags'){setTagMode('add');setTags('')}
     setAction(kind);
   };
@@ -55,7 +56,7 @@ export default function DealTable({deals,onOpen,api,users,auth,onError,onBulk,cu
     const payload=action==='owner'?{owner_id:Number(target)}:action==='stage'?{stage_id:Number(target),loss_reason:lossReason}:action==='task'?{title:taskTitle.trim(),due_at:due?new Date(due).toISOString():null,owner_id:auth.id}:action==='field'?{field_id:Number(target),value:fieldValue}:action==='tags'?{mode:tagMode,tags}:{};
     try{if(await onBulk(action,selected,payload)){setSelected([]);setAction('');setTaskTitle('');setDue('')}}finally{setBusy(false)}
   };
-  const allowedUsers=auth.role!=='admin'&&auth.deal_access==='own'?[auth]:users;
+  const allowedUsers=assignableUsers(auth,users,'deal');
   const activeField=fieldOptions.find(field=>field.id===Number(target));
   const cell=(deal,key)=>{
     if(key==='name')return <button className="deal-list-name" onClick={()=>onOpen(deal.id)}>{deal.name}</button>;

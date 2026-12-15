@@ -22,7 +22,7 @@ const noteRecording = body => String(body || '').match(/Запись:\s*(https?:
 
 export function registerReports(app, db, {auth, admin, audit}) {
   const fail = (res, status, error) => res.status(status).json({error});
-  const fullAccess = user => user.role === 'admin' || user.deal_access !== 'own' && user.task_access !== 'own';
+  const fullAccess = req => !!req.access && req.access.scope('deal', 'read') === 'all' && req.access.scope('task', 'read') === 'all' && req.access.stages().length === 0;
   const period = req => {
     const {from, to} = req.query;
     if (typeof from !== 'string' || typeof to !== 'string' || !dayPattern.test(from) || !dayPattern.test(to) || !Number.isFinite(Date.parse(from)) || !Number.isFinite(Date.parse(to)) || from > to || Date.parse(to) - Date.parse(from) > 366 * 864e5) return null;
@@ -58,7 +58,7 @@ export function registerReports(app, db, {auth, admin, audit}) {
   }
 
   app.get('/api/reports/calls', auth, async (req, res) => {
-    if (!fullAccess(req.user)) return fail(res, 403, 'Аналитика доступна только при полном доступе к сделкам и задачам');
+    if (!fullAccess(req)) return fail(res, 403, 'Аналитика доступна только при полном доступе к сделкам и задачам');
     const range = period(req);
     if (!range) return fail(res, 400, 'Проверьте период отчёта');
     const direction = ['incoming', 'outgoing'].includes(req.query.direction) ? req.query.direction : '';
@@ -96,7 +96,7 @@ export function registerReports(app, db, {auth, admin, audit}) {
   }
 
   app.get('/api/reports/goals', auth, async (req, res) => {
-    if (!fullAccess(req.user)) return fail(res, 403, 'Аналитика доступна только при полном доступе к сделкам и задачам');
+    if (!fullAccess(req)) return fail(res, 403, 'Аналитика доступна только при полном доступе к сделкам и задачам');
     const month = typeof req.query.month === 'string' ? req.query.month : '';
     if (!monthPattern.test(month)) return fail(res, 400, 'Месяц: ГГГГ-ММ');
     res.json(await goals(month));

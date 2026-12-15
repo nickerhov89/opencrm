@@ -4,6 +4,7 @@ import {ArrowLeft, CheckCheck, Mail, MailOpen, Menu, Paperclip, Plus, Reply, Rep
 import ComposeEmail from './ComposeEmail.jsx';
 import {ReplyForm} from './DealEmail.jsx';
 import './mail-page.css';
+import {canMail} from './access.js';
 
 const folders=[['inbox','Входящие'],['unread','Непрочитанные'],['sent','Отправленные'],['unlinked','Без сделки'],['all','Все письма'],['trash','Корзина']];
 const parseStamp=parseTimestamp;
@@ -64,7 +65,7 @@ export default function MailPage({api,auth,summary,openRequest,onOpenDeal,onSett
       <div className="top-search"><Search size={18}/><input aria-label="Поиск по почте" placeholder="Поиск по теме, адресу и тексту" value={query} onChange={event=>setQuery(event.target.value)}/>{query&&<button onClick={()=>setQuery('')}><X size={15}/></button>}</div>
       <div className="top-actions">
         {summary?.unread>0&&<button className="icon-btn" title="Отметить все прочитанными" aria-label="Отметить все прочитанными" onClick={readAll}><CheckCheck size={18}/></button>}
-        {auth.role==='admin'&&<button className="outline-btn" onClick={onSettings}>НАСТРОЙКИ</button>}
+        {canMail(auth,'manage')&&<button className="outline-btn" onClick={onSettings}>НАСТРОЙКИ</button>}
         {canSend&&<button className="blue-btn" onClick={()=>setCompose(true)}><Plus size={16}/> НАПИСАТЬ</button>}
       </div>
     </header>
@@ -76,7 +77,7 @@ export default function MailPage({api,auth,summary,openRequest,onOpenDeal,onSett
         <span className="mail-summary">{item.deal_id?<button className="mail-deal" onClick={event=>{event.stopPropagation();onOpenDeal(item.deal_id)}} title="Открыть сделку">{item.deal_name||`№${item.deal_id}`}</button>:<i className="mail-deal none">без сделки</i>}<b>{item.subject||'(без темы)'}{item.thread_count>1&&<small> · {item.thread_count}</small>}</b><em>{item.text.replace(/\s+/g,' ').slice(0,200)}</em>{item.attachments.length>0&&<Paperclip size={12}/>}</span>
         <span className="mail-date">{listDate(item.sent_at)}</span>
       </div>)}
-      {!loading&&items.length===0&&<div className="empty">{mailboxes.length===0?<>Почтовые ящики не подключены.{auth.role==='admin'&&<><br/><button className="mail-link" onClick={onSettings}>Подключить в настройках</button></>}</>:search?'Ничего не найдено':'Писем нет'}</div>}
+      {!loading&&items.length===0&&<div className="empty">{mailboxes.length===0?<>Почтовые ящики не подключены.{canMail(auth,'manage')&&<><br/><button className="mail-link" onClick={onSettings}>Подключить в настройках</button></>}</>:search?'Ничего не найдено':'Писем нет'}</div>}
       {loading&&<div className="empty">Загружаем письма…</div>}
       {more&&!loading&&<button className="mail-more" onClick={()=>load(items.length)}>Показать ещё</button>}
     </div>}

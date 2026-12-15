@@ -489,6 +489,7 @@ export function registerMail(app, db, {auth, admin, audit, requirePermission, se
     try { await fn(req, res); }
     catch (error) { if (error instanceof MailError) return res.status(error.status).json({error: error.message}); if (error?.message?.startsWith('Google не дал') || error?.message?.startsWith('Ключ сервисного')) return res.status(400).json({error: error.message}); next(error); }
   };
+  const manage = (req, res, next) => req.access?.canMail('manage') ? next() : res.status(403).json({error: 'Нет прав на управление почтой'});
   const startSync = id => { void syncMailbox(db, box, id).catch(error => console.error(`Почта, ящик ${id}:`, error.message)); };
   const listMailboxes = async () => (await db.prepare("SELECT m.*,(SELECT COUNT(*) FROM emails e WHERE e.mailbox_id=m.id) emails,(SELECT COUNT(*) FROM emails e WHERE e.mailbox_id=m.id AND e.deal_id IS NULL) unlinked,(SELECT COALESCE(json_agg(mu.user_id ORDER BY mu.user_id),'[]'::json) FROM mailbox_users mu WHERE mu.mailbox_id=m.id) user_ids FROM mailboxes m ORDER BY m.id").all()).map(row => mailboxView(row, box));
 
@@ -501,7 +502,7 @@ export function registerMail(app, db, {auth, admin, audit, requirePermission, se
   const envInt = (name, fallback, max) => { const raw = Number(process.env[name]); return Number.isSafeInteger(raw) && raw > 0 && raw <= max ? raw : fallback; };
   const maxRecipients = envInt('MAIL_MAX_RECIPIENTS', 10, 100), perHour = envInt('MAIL_SEND_PER_HOUR', 50, 10000);
   const sendLimiter = createRateLimiter({limit: perHour, windowMs: 3600000});
-  const mayWrite = req => req.user.role === 'admin' || req.user.permissions?.deal?.edit === true;
+  const mayWrite = req => req.access?.canMail('send') === true;
   const senderMailboxes = async (req, {enabledOnly = true} = {}) => {
     if (!mayWrite(req)) return [];
     const enabled = enabledOnly ? ' AND m.enabled=1' : '';
@@ -529,8 +530,8 @@ export function registerMail(app, db, {auth, admin, audit, requirePermission, se
     return ids;
   }
 
-  app.get('/api/mail/mailboxes', auth, admin, route(async (_req, res) => res.json(await listMailboxes())));
-  app.post('/api/mail/mailboxes', auth, admin, route(async (req, res) => {
+  app.get('/api/mail/mailboxes', auth, manage, route(async (_req, res) => res.json(await listMailboxes())));
+  app.post('/api/mail/mailboxes', auth, manage, route(async (req, res) => {
     if (req.body?.user_ids !== undefined && !Array.isArray(req.body.user_ids)) bad('user_ids: список ID сотрудников');
     const {id, settings, details} = await addMailbox(db, box, req.body);
     const users = await saveMailboxUsers(id, req.body?.user_ids);
@@ -538,7 +539,7 @@ export function registerMail(app, db, {auth, admin, audit, requirePermission, se
     if (settings.enabled && process.env.NODE_ENV !== 'test') startSync(id);
     res.status(201).json((await listMailboxes()).find(item => item.id === id));
   }));
-  app.patch('/api/mail/mailboxes/:id', auth, admin, route(async (req, res) => {
+  app.patch('/api/mail/mailboxes/:id', auth, manage, route(async (req, res) => {
     const old = await db.prepare('SELECT * FROM mailboxes WHERE id=?').get(Number(req.params.id) || 0);
     if (!old) throw new MailError(404, 'Ящик не найден');
     const body = req.body || {};
@@ -551,14 +552,14 @@ export function registerMail(app, db, {auth, admin, audit, requirePermission, se
     if (settings.enabled && (credentialsChanged || !old.enabled) && process.env.NODE_ENV !== 'test') startSync(old.id);
     res.json((await listMailboxes()).find(item => item.id === old.id));
   }));
-  app.delete('/api/mail/mailboxes/:id', auth, admin, route(async (req, res) => {
+  app.delete('/api/mail/mailboxes/:id', auth, manage, route(async (req, res) => {
     const old = await db.prepare('SELECT id,email FROM mailboxes WHERE id=?').get(Number(req.params.id) || 0);
     if (!old) throw new MailError(404, 'Ящик не найден');
     await db.prepare('DELETE FROM mailboxes WHERE id=?').run(old.id);   // letters stay in their deals
     await audit(req, 'mailbox.deleted', {target: `mailbox:${old.id} ${old.email}`});
     res.json({ok: true});
   }));
-  app.post('/api/mail/mailboxes/:id/sync', auth, admin, route(async (req, res) => {
+  app.post('/api/mail/mailboxes/:id/sync', auth, manage, route(async (req, res) => {
     const row = await db.prepare('SELECT id,enabled FROM mailboxes WHERE id=?').get(Number(req.params.id) || 0);
     if (!row) throw new MailError(404, 'Ящик не найден');
     if (!row.enabled) bad('Ящик выключен');
@@ -566,11 +567,11 @@ export function registerMail(app, db, {auth, admin, audit, requirePermission, se
     startSync(row.id);
     res.status(202).json({ok: true});
   }));
-  app.get('/api/mail/unlinked', auth, admin, route(async (req, res) => {
+  app.get('/api/mail/unlinked', auth, manage, route(async (req, res) => {
     const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 200);
     res.json((await db.prepare(`${emailSelect} WHERE e.deal_id IS NULL AND e.deleted_at IS NULL ORDER BY e.sent_at DESC,e.id DESC LIMIT ?`).all(limit)).map(row => emailView(row, {preview: true})));
   }));
-  app.post('/api/mail/emails/:id/link', auth, admin, route(async (req, res) => {
+  app.post('/api/mail/emails/:id/link', auth, manage, route(async (req, res) => {
     const email = await db.prepare('SELECT id,deal_id,subject,from_address FROM emails WHERE id=?').get(Number(req.params.id) || 0);
     if (!email) throw new MailError(404, 'Письмо не найдено');
     const dealId = req.body?.deal_id === null ? null : Number(req.body?.deal_id);
@@ -582,7 +583,19 @@ export function registerMail(app, db, {auth, admin, audit, requirePermission, se
 
   // ---------- the «Почта» section ----------
   // Admins see every letter; employees see the letters of deals they can open.
-  const visible = req => req.user.role === 'admin' ? {sql: '1=1', params: []} : {sql: 'e.deal_id IN (SELECT d.id FROM deals d WHERE d.deleted_at IS NULL AND (?=0 OR d.owner_id=?))', params: [req.user.deal_access === 'own' ? 1 : 0, req.user.id]};
+  // A letter is visible when its deal is readable, or when it has no deal and the caller is an
+  // administrator or explicitly allowed to that mailbox. Reading mail is a separate permission.
+  const visible = req => {
+    if (req.access?.canMail('read') !== true) return {sql: 'FALSE', params: []};
+    const deal = req.access.sql('deal', 'read', 'd');
+    const dealPart = `(e.deal_id IS NOT NULL AND EXISTS(SELECT 1 FROM deals d WHERE d.id=e.deal_id AND d.deleted_at IS NULL AND (${deal.sql})))`;
+    const unlinked = req.access.isAdmin
+      ? 'e.deal_id IS NULL'
+      : req.access.policy?.legacy
+        ? 'FALSE'
+        : `(e.deal_id IS NULL AND EXISTS(SELECT 1 FROM mailboxes m WHERE m.id=e.mailbox_id AND (lower(m.email)=lower(?) OR EXISTS(SELECT 1 FROM mailbox_users mu WHERE mu.mailbox_id=m.id AND mu.user_id=?))))`;
+    return {sql: `(${dealPart} OR ${unlinked})`, params: [...deal.params, ...(req.access.isAdmin || req.access.policy?.legacy ? [] : [req.user.email, req.user.id])]};
+  };
   const listSelect = 'SELECT e.*,m.email mailbox_email,u.name author,d.name deal_name FROM emails e LEFT JOIN mailboxes m ON m.id=e.mailbox_id LEFT JOIN users u ON u.id=e.user_id LEFT JOIN deals d ON d.id=e.deal_id';
   const visibleLetter = async (req, id) => {
     const scope = visible(req), row = await db.prepare(`${listSelect} WHERE e.id=? AND ${scope.sql}`).get(Number(id) || 0, ...scope.params);
@@ -645,8 +658,8 @@ export function registerMail(app, db, {auth, admin, audit, requirePermission, se
   app.post('/api/mail/send', auth, route(async (req, res) => {
     const body = req.body || {}, dealId = body.deal_id == null || body.deal_id === '' ? null : Number(body.deal_id);
     if (dealId !== null) {
-      const deal = await db.prepare('SELECT id,owner_id FROM deals WHERE id=? AND deleted_at IS NULL').get(dealId);
-      if (!deal || req.user.role !== 'admin' && req.user.deal_access === 'own' && deal.owner_id !== req.user.id) throw new MailError(404, 'Сделка не найдена');
+      const deal = await db.prepare(`SELECT d.id FROM deals d WHERE d.id=? AND d.deleted_at IS NULL AND (${req.access.sqlText('deal','read','d')})`).get(dealId);
+      if (!deal) throw new MailError(404, 'Сделка не найдена');
     }
     const sent = await sendAs(req, body.mailbox_id, () => sendNew(db, box, {mailboxId: body.mailbox_id, user: req.user, to: body.to, cc: body.cc, subject: body.subject ?? '', text: body.text, attachments:body.attachments, dealId, maxRecipients}));
     await audit(req, 'email.sent', {target: `email:${sent.id}`, details: `${sent.deal_id ? `Сделка ${sent.deal_id}; ` : ''}кому: ${emailRow(sent).to.map(item => item.address).join(', ')}`});
@@ -661,20 +674,20 @@ export function registerMail(app, db, {auth, admin, audit, requirePermission, se
     return {name, subject, text};
   };
   app.get('/api/mail/templates', auth, route(async (_req, res) => res.json(await db.prepare('SELECT id,name,subject,body,updated_at FROM email_templates ORDER BY lower(name),id').all())));
-  app.post('/api/mail/templates', auth, admin, route(async (req, res) => {
+  app.post('/api/mail/templates', auth, manage, route(async (req, res) => {
     const item = templateInput(req.body);
     const id = (await db.prepare('INSERT INTO email_templates (name,subject,body,created_by) VALUES (?,?,?,?)').run(item.name, item.subject, item.text, req.user.id)).lastInsertRowid;
     await audit(req, 'email_template.created', {target: `email_template:${id}`, details: item.name});
     res.status(201).json(await db.prepare('SELECT id,name,subject,body,updated_at FROM email_templates WHERE id=?').get(id));
   }));
-  app.patch('/api/mail/templates/:id', auth, admin, route(async (req, res) => {
+  app.patch('/api/mail/templates/:id', auth, manage, route(async (req, res) => {
     const item = templateInput(req.body), id = Number(req.params.id) || 0;
     const result = await db.prepare('UPDATE email_templates SET name=?,subject=?,body=?,updated_at=now_text() WHERE id=?').run(item.name, item.subject, item.text, id);
     if (!result.changes) throw new MailError(404, 'Шаблон не найден');
     await audit(req, 'email_template.updated', {target: `email_template:${id}`, details: item.name});
     res.json(await db.prepare('SELECT id,name,subject,body,updated_at FROM email_templates WHERE id=?').get(id));
   }));
-  app.delete('/api/mail/templates/:id', auth, admin, route(async (req, res) => {
+  app.delete('/api/mail/templates/:id', auth, manage, route(async (req, res) => {
     const id = Number(req.params.id) || 0, row = await db.prepare('SELECT name FROM email_templates WHERE id=?').get(id);
     if (!row) throw new MailError(404, 'Шаблон не найден');
     await db.prepare('DELETE FROM email_templates WHERE id=?').run(id);
@@ -684,11 +697,15 @@ export function registerMail(app, db, {auth, admin, audit, requirePermission, se
 
   // Deal routes: the /api/deals/:id middleware has already checked the deal and the user's access to it.
   const dealLetter = async req => {
+    if (req.access?.canMail('read') !== true) throw new MailError(403, 'Нет прав на чтение почты');
     const row = await db.prepare(`${emailSelect} WHERE e.id=? AND e.deal_id=? AND e.deleted_at IS NULL`).get(Number(req.params.emailId) || 0, Number(req.params.id));
     if (!row) throw new MailError(404, 'Письмо не найдено');
     return row;
   };
-  app.get('/api/deals/:id/emails', auth, route(async (req, res) => res.json(await dealEmails(db, Number(req.params.id)))));
+  app.get('/api/deals/:id/emails', auth, route(async (req, res) => {
+    if (req.access?.canMail('read') !== true) throw new MailError(403, 'Нет прав на чтение почты');
+    res.json(await dealEmails(db, Number(req.params.id)));
+  }));
   app.get('/api/deals/:id/emails/:emailId', auth, route(async (req, res) => res.json(emailView(await dealLetter(req)))));
   app.post('/api/deals/:id/emails/:emailId/reply', auth, requirePermission('deal', 'edit'), route(async (req, res) => {
     const original = await dealLetter(req), body = req.body || {};
