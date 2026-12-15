@@ -34,6 +34,7 @@ test('Wazzup: packaged plugin, authenticated inbox, ACL, idempotent reply, recei
   await db.prepare('INSERT INTO plugin_wazzup_templates(template_id,data_json,updated_at) VALUES (?,?,?)').run('template-test',JSON.stringify({channels:['channel-test'],title:'Подтверждение'}),Date.now());
   await request('/plugins/wazzup/messages/'+list[0].id+'/reply','POST',{text:'',template_id:'wrong',request_key:'fictional-template-key-01'},400);
   await request('/plugins/wazzup/messages/'+list[0].id+'/reply','POST',{text:'',template_id:'template-test',template_values:['Клиент'],request_key:'fictional-template-key-02'},201);
+  await request('/plugins/wazzup/messages/'+list[0].id+'/reply','POST',{text:'',attachment:{filename:'larger-than-json-default.bin',content:Buffer.alloc(800*1024,1).toString('base64')},request_key:'fictional-media-large-0001'},201);
   const nodes=[{id:1,type:'question',text:'Какой вопрос?',variable:'topic',next:2},{id:2,type:'branch',variable:'topic',op:'contains',value:'цена',yes:3,no:4},{id:3,type:'task',text:'Рассчитать цену',next:4},{id:4,type:'handoff'}];
   const flow=await request('/plugins/wazzup/flows','POST',{name:'Проверка',nodes});await request('/plugins/wazzup/flows','POST',{id:flow.id,name:'Проверка',enabled:true,nodes});
   const simulation=await request('/plugins/wazzup/flows/preview','POST',{name:'Проверка',nodes,inputs:['','Какая цена?']});assert.equal(simulation.state.status,'handoff');assert.ok(simulation.steps.some(s=>s.type==='task'));

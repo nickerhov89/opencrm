@@ -58,8 +58,8 @@ app.use((req,res,next)=>{
   if(['cross-site','same-site'].includes(req.get('sec-fetch-site')))return res.status(403).json({error:'Запрос с другого сайта отклонён'});
   next();
 });
-const standardJson=express.json({limit:'1mb'}),mailJson=express.json({limit:'22mb'});
-app.use((req,res,next)=>(/^\/api\/(?:mail\/(?:send|emails\/\d+\/reply)|deals\/\d+\/emails\/\d+\/reply)\/?$/.test(req.path)?mailJson:standardJson)(req,res,next));
+const standardJson=express.json({limit:'1mb'}),mailJson=express.json({limit:'22mb'}),messengerJson=express.json({limit:'14mb'});
+app.use((req,res,next)=>(/^\/api\/(?:mail\/(?:send|emails\/\d+\/reply)|deals\/\d+\/emails\/\d+\/reply)\/?$/.test(req.path)?mailJson:/^\/api\/plugins\/wazzup\/messages\/\d+\/reply\/?$/.test(req.path)?messengerJson:standardJson)(req,res,next));
 // Express 5 leaves req.body undefined for a request without a JSON body; handlers read fields from it,
 // so an empty POST answered 500 (and wrote a stack trace to the log) instead of a validation error.
 app.use((req,_res,next)=>{if(req.body===undefined)req.body={};next()});

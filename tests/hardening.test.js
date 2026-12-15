@@ -68,6 +68,8 @@ test('account lifecycle, 2FA, default rights, audit log, quotas and purge',async
   process.env.ATTACHMENT_USER_QUOTA_MB='0.001';
   const {app,db}=await import('../server/index.js');
   const server=app.listen(0,'127.0.0.1');
+  // The bulk PGlite fixture blocks the event loop on CI; pooled fetch sockets must survive that pause.
+  server.keepAliveTimeout=60000;
   await new Promise(resolve=>server.once('listening',resolve));
   const base=`http://127.0.0.1:${server.address().port}/api`;
   const call=async(path,{method='GET',body,cookie,headers={}}={})=>{
