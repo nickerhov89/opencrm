@@ -18,6 +18,7 @@ The same connection as the history load: `AMO_BASE_URL`, `AMO_ACCESS_TOKEN`, `AM
 | `AMOCRM_SYNC_SINCE` | — | Where the first run starts reading amoCRM changes (ISO time), e.g. when the export of the last load began. Without it: from the start of the sync |
 | `AMOCRM_SYNC_INTERVAL_SEC` | `60` | Pause between runs (15–3600) |
 | `AMOCRM_SYNC_OVERLAP_SEC` | `120` | Every run reads this much before the cursor again, so nothing is lost to clock skew or slow amoCRM indexes |
+| `AMO_REQUEST_TIMEOUT_MS` | `15000` | How long a read from amoCRM may stay silent before it is dropped and asked again (after 1 s). Writes wait 60 s |
 | `AMOCRM_SYNC_DEFAULT_OWNER_ID` | — | Owner for records whose amoCRM employee has no account here |
 | `AMOCRM_SYNC_NATIVE_FROM` | `50000001` | Deals, contacts, companies and tasks made in OpenCRM have numbers from here |
 | `AMOCRM_SYNC_NATIVE_NOTES_FROM` | `500000001` | The same for notes |
