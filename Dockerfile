@@ -37,6 +37,7 @@ COPY --from=build --chown=node:node /app/server ./server
 COPY --from=build --chown=node:node /app/src/deal-card-layout.js /app/src/task-types.js /app/src/date-time.js /app/src/email-format.js ./src/
 COPY --chown=node:node scripts ./scripts
 COPY --chown=node:node tests ./tests
+COPY --chown=node:node examples/plugins/wazzup ./examples/plugins/wazzup
 RUN mkdir -p /app/data/uploads /app/backups && chown -R node:node /app/data /app/backups
 USER node
 # Start the server module against an isolated, in-memory database before shipping the image.

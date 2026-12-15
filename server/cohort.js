@@ -6,15 +6,15 @@ export function cohortReport(deals,changes,stages,until){
  const active=stages.filter(stage=>stage.kind==='active');
  for(const deal of deals){
   const list=(byDeal.get(Number(deal.id))||[]).sort((a,b)=>parseTimestamp(a.changed_at)-parseTimestamp(b.changed_at)||a.id-b.id),reached=new Map(),advanced=new Set(),lost=new Set();
-  if(list.length&&list.every(change=>!['unknown','snapshot'].includes(change.origin)))known++;
+  if(list.length&&list.every(change=>!['unknown','snapshot','inferred'].includes(change.origin)))known++;
   for(let i=0;i<list.length;i++){
-   const event=list[i],at=parseTimestamp(event.changed_at).getTime(),stage=Number(event.to_stage_id);
+   const event=list[i];if(['unknown','snapshot','inferred'].includes(event.origin))continue;const at=parseTimestamp(event.changed_at).getTime(),stage=Number(event.to_stage_id);
    // Synthetic current-state seeds cannot establish historical visits.
    if(!['unknown','snapshot'].includes(event.origin)&&!reached.has(stage))reached.set(stage,at);
    const previous=rowById.get(Number(event.from_stage_id)),target=rowById.get(stage);
    if(previous&&kind.get(stage)==='lost')lost.add(previous.id);
    if(previous&&target&&target.pipeline_id===previous.pipeline_id&&(target.kind==='won'||target.kind==='active'&&target.sort_order>previous.sort_order))advanced.add(previous.id);
-   const next=list[i+1];if(next&&target&&!['unknown','snapshot'].includes(event.origin)){const duration=(parseTimestamp(next.changed_at)-at)/864e5;if(duration>=0)target.intervals.push(duration)}
+   const next=list[i+1];if(next&&target&&!['unknown','snapshot','inferred'].includes(next.origin)){const duration=(parseTimestamp(next.changed_at)-at)/864e5;if(duration>=0)target.intervals.push(duration)}
   }
   for(const [id] of reached){if(rowById.has(id))rowById.get(id).reached++}
   for(const id of advanced)rowById.get(Number(id)).advanced++;

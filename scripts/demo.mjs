@@ -104,7 +104,7 @@ const demo=createServer(async(req,res)=>{
       if(chunks.length)body=Buffer.concat(chunks);
     }
     const headers={'Content-Type':req.headers['content-type']||'application/json',Cookie:cookie};
-    for(const key of ['x-file-name','x-file-type','range','authorization','idempotency-key'])if(req.headers[key])headers[key]=req.headers[key];
+    for(const key of ['x-file-name','x-file-type','range','authorization','idempotency-key','x-confirm-password','x-confirm-code'])if(req.headers[key])headers[key]=req.headers[key];
     const response=await fetch(base+req.url,{method:req.method,headers,body,duplex:body?'half':undefined});
     res.statusCode=response.status;
     for(const key of ['content-type','cache-control','content-disposition','content-range']){const value=response.headers.get(key);if(value)res.setHeader(key,value)}

@@ -1,3 +1,4 @@
+import {registerMetrika} from './metrika.js';
 import {accountRange} from './time-range.js';
 import {registerMerge} from './entity-merge.js';
 import {registerDataQuality} from './data-quality.js';
@@ -1163,9 +1164,9 @@ app.get('/api/analytics',auth,async (req,res) => {
   const range=[from,to],bounds=await accountRange(db,from,to,{inclusiveEnd:true});
   const stageRows=await db.prepare('SELECT s.id,s.name,s.color,s.kind,s.sort_order,COUNT(d.id) count,COALESCE(SUM(d.amount),0) amount FROM stages s LEFT JOIN deals d ON d.stage_id=s.id AND d.deleted_at IS NULL WHERE s.pipeline_id=? GROUP BY s.id ORDER BY s.sort_order,s.id').all(pid);
   const zone=(await accountSettings()).time_zone;
-  const movement=await db.prepare(`WITH timeline AS (
-    SELECT c.*,LEAD(c.changed_at) OVER(PARTITION BY c.deal_id ORDER BY c.changed_at,c.id) exited_at FROM deal_stage_changes c JOIN deals d ON d.id=c.deal_id WHERE d.deleted_at IS NULL
-  ) SELECT s.id,s.name,s.color,s.kind,
+  const movement=await db.prepare(`WITH history AS (
+    SELECT c.*,CASE WHEN LEAD(c.origin) OVER(PARTITION BY c.deal_id ORDER BY c.changed_at,c.id) IN ('native','amo') THEN LEAD(c.changed_at) OVER(PARTITION BY c.deal_id ORDER BY c.changed_at,c.id) END exited_at FROM deal_stage_changes c JOIN deals d ON d.id=c.deal_id WHERE d.deleted_at IS NULL
+  ), timeline AS (SELECT * FROM history WHERE origin IN ('native','amo')) SELECT s.id,s.name,s.color,s.kind,
     (SELECT COUNT(DISTINCT c.deal_id) FROM timeline c WHERE c.to_stage_id=s.id AND (c.changed_at::timestamp AT TIME ZONE 'UTC' AT TIME ZONE ?)::date BETWEEN ?::date AND ?::date) entered,
     (SELECT COUNT(DISTINCT c.deal_id) FROM timeline c JOIN stages dest ON dest.id=c.to_stage_id WHERE c.from_stage_id=s.id AND dest.kind='lost' AND (c.changed_at::timestamp AT TIME ZONE 'UTC' AT TIME ZONE ?)::date BETWEEN ?::date AND ?::date) lost,
     (SELECT COUNT(DISTINCT c.deal_id) FROM timeline c JOIN stages dest ON dest.id=c.to_stage_id WHERE c.from_stage_id=s.id AND dest.pipeline_id=s.pipeline_id AND (dest.kind='won' OR dest.kind='active' AND dest.sort_order>s.sort_order) AND (c.changed_at::timestamp AT TIME ZONE 'UTC' AT TIME ZONE ?)::date BETWEEN ?::date AND ?::date) advanced,
@@ -1310,6 +1311,7 @@ function registerPurge(){
     res.json({ok:true,purged:await purgeRows(req,kind,rows)});
   });
 }
+await registerMetrika(app,db,{auth,admin,audit,secretFile:secretFilePath(uploadDir)});
 registerIntegrations(app,db,{auth,admin,audit,event,entityEvent,logEntityChanges,logDealChanges,runStageAutomation,customValueError,parseTags,taskSchedule,stageRules});
 // amoCRM sync status and log for administrators (the portal reads the same through /api/v1/sync/*).
 app.get('/api/sync/status',auth,admin,async(_req,res)=>res.json(await syncStatus(db)));

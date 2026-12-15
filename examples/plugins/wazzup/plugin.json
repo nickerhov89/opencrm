@@ -1,5 +1,47 @@
 {
- "id":"wazzup","name":"Wazzup: WhatsApp и Telegram","version":"1.0.0","api":1,"description":"Входящие сообщения, ответы из сделки, статусы доставки и журнал отправки. API v3.","author":"OpenCRM","server":"server.js","client":"client/index.js",
- "settings":[{"key":"api_key","label":"API-ключ Wazzup v3","type":"password","required":true},{"key":"webhook_secret","label":"Секрет webhook (не менее 24 символов)","type":"password","required":true},{"key":"channel_ids","label":"Разрешённые ID каналов через запятую","type":"text","required":true}],
- "endpoints":[{"path":"/hook","label":"Webhook: настройте Authorization Bearer с секретом или добавьте ?token=секрет"}]
+  "id": "wazzup",
+  "name": "Wazzup: WhatsApp и Telegram",
+  "version": "1.1.0",
+  "api": 1,
+  "description": "Входящие сообщения, ответы из сделки, статусы доставки и журнал отправки. API v3.",
+  "author": "OpenCRM",
+  "server": "server.js",
+  "client": "client/index.js",
+  "settings": [
+    {
+      "key": "api_key",
+      "label": "API-ключ Wazzup v3",
+      "type": "password",
+      "required": true
+    },
+    {
+      "key": "webhook_secret",
+      "label": "Секрет webhook (не менее 24 символов)",
+      "type": "password",
+      "required": true
+    },
+    {
+      "key": "channel_ids",
+      "label": "Разрешённые ID каналов через запятую",
+      "type": "text",
+      "required": true
+    },
+    {
+      "key": "public_origin",
+      "label": "Публичный HTTPS-адрес CRM (для отправки файлов)",
+      "type": "text"
+    },
+    {
+      "key": "bot_enabled",
+      "label": "Разрешить выполнение Salesbot (при основной OpenCRM)",
+      "type": "boolean",
+      "default": false
+    }
+  ],
+  "endpoints": [
+    {
+      "path": "/hook",
+      "label": "Webhook: настройте Authorization Bearer с секретом или добавьте ?token=секрет"
+    }
+  ]
 }

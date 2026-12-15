@@ -91,3 +91,5 @@ p.plugin-error{margin:0}
 
 /* Confirmation before installing plugin code */
 .plugin-confirm-text{margin:0;font-size:12px;line-height:1.55;color:#5d6973}
+
+.wazzup-ui{max-width:1100px;padding:20px}.wazzup-ui form{display:grid;gap:12px;max-width:880px}.wazzup-ui button{font:inherit;border:1px solid #c7d1dc;border-radius:4px;background:#f5f8fa;color:#30475a;padding:8px 12px;cursor:pointer;margin:4px 6px 4px 0}.wazzup-ui button:disabled{opacity:.5;cursor:default}.wazzup-ui input,.wazzup-ui select,.wazzup-ui textarea{font:inherit;border:1px solid #c7d1dc;border-radius:4px;background:#fff;color:#243747;padding:9px;min-height:36px}.wazzup-ui textarea{min-height:80px;resize:vertical}.wazzup-ui input[type=checkbox]{width:16px;height:16px;min-height:0;justify-self:start}.wazzup-ui fieldset{border:1px solid #c7d1dc;border-radius:5px}.wazzup-ui legend{font-weight:600;padding:0 6px}.wazzup-ui [role=status]{background:#eef5fb;border-radius:5px;padding:12px}
