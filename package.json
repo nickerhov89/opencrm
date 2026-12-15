@@ -21,6 +21,11 @@
   },
   "dependencies": {
     "@electric-sql/pglite": "0.5.16",
+    "@tiptap/extension-image": "3.35.2",
+    "@tiptap/extension-table": "3.35.2",
+    "@tiptap/pm": "3.35.2",
+    "@tiptap/react": "3.35.2",
+    "@tiptap/starter-kit": "3.35.2",
     "express": "^5.1.0",
     "html-to-text": "9.0.5",
     "imapflow": "2.11.0",
@@ -29,7 +34,9 @@
     "nodemailer": "10.3.1",
     "pg": "8.23.1",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "sanitize-html": "2.18.2",
+    "sharp": "0.35.6"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",

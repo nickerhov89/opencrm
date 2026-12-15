@@ -181,7 +181,7 @@ test('mail: mailboxes sync, letters link to deals, replies keep the thread', asy
     const htmlLetter = (await call(`/api/deals/${secondDeal}/emails`))[0];
     assert.match(htmlLetter.text, /Добрый день/);
     assert.ok(!htmlLetter.text.includes('https://x.test'));
-    assert.deepEqual(htmlLetter.attachments, [{filename: 'kp.pdf', content_type: 'application/pdf', size: 292}]);
+    assert.deepEqual(htmlLetter.attachments.map(({id,state,error_code,...file})=>file), [{filename: 'kp.pdf', content_type: 'application/pdf', size: 292}]);
     assert.equal((await call(`/api/deals/${openDeal}/emails/${question.id}`)).message_id, '<m1@acme.test>');
     await call(`/api/deals/${secondDeal}/emails/${question.id}`, {status: 404});
 

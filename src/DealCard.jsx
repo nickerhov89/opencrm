@@ -28,7 +28,7 @@ function taskStatus(deal){
   return {label:sameDay(due,today)?'Сегодня':sameDay(due,tomorrow)?'Завтра':shortDate(due),kind:'upcoming'};
 }
 
-export default function DealCard({deal,onOpen,onDragStart,onDragEnd,dragging=false,fields=defaultDealCardFields,showAvatar=true,customFields=[]}){
+export default function DealCard({deal,onOpen,onDragStart,onDragEnd,dragging=false,fields=defaultDealCardFields,showAvatar=true,customFields=[],taskVisibility='all'}){
   const status=taskStatus(deal),tags=String(deal.tags||'').split(',').map(tag=>tag.trim()).filter(Boolean);
   let customValues={};try{customValues=JSON.parse(deal.custom_values||'{}')||{}}catch{}
   const person=deal.contact_name||deal.company_name||'Сделка #'+deal.id;
@@ -41,6 +41,7 @@ export default function DealCard({deal,onOpen,onDragStart,onDragEnd,dragging=fal
     if(key==='amount')return Number(deal.amount)>0?<b className="card-amount">{money(deal.amount)}</b>:null;
     if(key==='source'){const value=deal.source||sourceField(customFields,customValues);return value?<span className="card-source">{value}</span>:null}
     if(key==='tags')return <span className="card-tags">{tags.slice(0,2).map(tag=><span className="card-tag" key={tag}>{tag}</span>)}{tags.length>2&&<span className="card-extra-tags">+{tags.length-2}</span>}</span>;
+    if(key==='task'&&(taskVisibility==='none'||taskVisibility==='urgent'&&status?.kind!=='overdue'&&status?.label!=='Сегодня'))return null;
     if(key==='task')return status?<span className={'card-task-status '+status.kind} title={`${deal.open_tasks_count} ${taskNoun(deal.open_tasks_count)}${deal.overdue_tasks_count?`, просрочено: ${deal.overdue_tasks_count}`:''}`}><i/>{status.label}</span>:<span className="card-no-task">Нет задач</span>;
     if(key==='last_communication')return deal.last_communication_text?<span className="card-last-communication" title={deal.last_communication_text}><small>{({call:'Звонок',email:'Письмо',message:'Сообщение'})[deal.last_communication_kind]||'Контакт'}:</small> {deal.last_communication_text}</span>:null;
     if(key.startsWith('field:')){const id=Number(key.slice(6)),field=customFields.find(item=>item.id===id&&item.entity_type==='deal');if(!field)return null;const raw=customValues[id]||'',display=field.field_type==='date'&&/^\d{4}-\d{2}-\d{2}$/.test(raw)?new Date(raw+'T00:00:00').toLocaleDateString('ru-RU'):raw||'—';return <span className="card-custom-field" title={`${field.name}: ${display}`}><small>{field.name}:</small> {display}</span>}

@@ -67,13 +67,13 @@ test('reports: calls by employee, monthly goals, letter templates', async () => 
 
     // Goals: progress is won deals closed in the month; zero goals are removed.
     await db.prepare("UPDATE deals SET stage_id=?,amount=150000,closed_at='2026-11-15 12:00:00' WHERE id=?").run(won, deal);
-    await db.prepare("INSERT INTO deals (name,stage_id,owner_id,amount,closed_at) VALUES ('Октябрь',?,?,99999,'2026-10-31 23:00:00')").run(won, julia);
+    await db.prepare("INSERT INTO deals (name,stage_id,owner_id,amount,closed_at) VALUES ('Ноябрь по Москве',?,?,99999,'2026-10-31 23:00:00')").run(won, julia);
     await call('/api/reports/goals', {method: 'PUT', body: {month: '2026-11', goals: [{user_id: julia, amount: 300000, deals: 2}, {user_id: admin, amount: -1}]}, status: 400});
     const goals = await call('/api/reports/goals', {method: 'PUT', body: {month: '2026-11', goals: [{user_id: julia, amount: 300000, deals: 2}, {user_id: admin, amount: 0, deals: 0}]}});
     const juliaGoal = goals.people.find(person => person.user_id === julia);
-    assert.deepEqual([juliaGoal.goal_amount, juliaGoal.goal_deals, juliaGoal.won_amount, juliaGoal.won_deals], [300000, 2, 150000, 1]);
-    assert.deepEqual(goals.total, {goal_amount: 300000, goal_deals: 2, won_amount: 150000, won_deals: 1});
-    assert.equal((await call('/api/reports/goals?month=2026-10')).total.won_amount, 99999);
+    assert.deepEqual([juliaGoal.goal_amount, juliaGoal.goal_deals, juliaGoal.won_amount, juliaGoal.won_deals], [300000, 2, 249999, 2]);
+    assert.deepEqual(goals.total, {goal_amount: 300000, goal_deals: 2, won_amount: 249999, won_deals: 2});
+    assert.equal((await call('/api/reports/goals?month=2026-10')).total.won_amount, 0, '23:00 UTC on October 31 is November in the account zone');
     await call('/api/reports/goals?month=2026-13', {status: 400});
     assert.ok(await db.prepare("SELECT 1 FROM audit_log WHERE action='goals.updated'").get());
 

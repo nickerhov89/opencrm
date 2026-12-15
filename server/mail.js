@@ -1,3 +1,6 @@
+import {prepareRichMail} from './rich-mail.js';
+import {enqueueAutomation} from './automations.js';
+import {assignThread,ensureThreads} from './mail-threads.js';
 import {parseTimestamp} from '../src/date-time.js';
 import {emailHtml} from '../src/email-format.js';
 // Connected mailboxes. Every few minutes the worker reads new mail over IMAP into the emails table
@@ -11,7 +14,7 @@ import {emailHtml} from '../src/email-format.js';
 // Passwords and keys are stored encrypted with AES-256-GCM; the key is OPENCRM_SECRET_KEY or, when
 // it is not set, a random key in <data>/secret.key (next to the uploads, outside the backups).
 import {createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID, sign} from 'node:crypto';
-import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {mkdirSync, readFileSync, unlinkSync, writeFileSync} from 'node:fs';
 import {dirname, resolve} from 'node:path';
 import {createRateLimiter} from './security.js';
 
@@ -24,6 +27,11 @@ const maxSource = 2 * 1024 * 1024;   // bytes of a letter read for headers and t
 const maxBody = 200000;              // characters of text kept per letter
 const previewBody = 4000;            // characters sent with the deal card; the rest on request
 const fetchChunk = 20;
+const maxAttachmentBytes = () => {
+  const mb = Number(process.env.MAIL_ATTACHMENT_MAX_MB);
+  return (Number.isFinite(mb) && mb > 0 && mb <= 100 ? mb : 25) * 1024 * 1024;
+};
+const mailUploadDir = () => resolve(process.env.UPLOAD_DIR || 'data/uploads');
 
 // Tests replace these to run without real servers.
 export const mailHooks = {
@@ -123,13 +131,21 @@ function addresses(field) {
   for (const object of [].concat(field || [])) walk(object.value);
   return out;
 }
-function structureAttachments(node, out = []) {
+function structureAttachments(node, out = [], prefix = '') {
   if (!node) return out;
-  if (node.childNodes?.length) { for (const child of node.childNodes) structureAttachments(child, out); return out; }
+  if (node.childNodes?.length) {
+    for (let index = 0; index < node.childNodes.length; index++) {
+      const child = node.childNodes[index];
+      const childPrefix = prefix ? `${prefix}.${index + 1}` : String(index + 1);
+      structureAttachments(child, out, child.part ? String(child.part) : childPrefix);
+    }
+    return out;
+  }
   const filename = node.dispositionParameters?.filename || node.parameters?.name || '';
   if (node.disposition === 'attachment' || filename && node.disposition !== 'inline' && !/^text\/(plain|html)$/i.test(node.type || '')) {
     const size = Number(node.size) || 0;
-    out.push({filename: String(filename || 'Без имени').slice(0, 255), content_type: String(node.type || 'application/octet-stream').slice(0, 120), size: lower(node.encoding) === 'base64' ? Math.round(size * 3 / 4 * 76 / 78) : size});
+    const partId = String(node.part || prefix || '1').slice(0, 120);
+    out.push({part_id: partId, filename: String(filename || 'Без имени').slice(0, 255), content_type: String(node.type || 'application/octet-stream').slice(0, 120), size: lower(node.encoding) === 'base64' ? Math.round(size * 3 / 4 * 76 / 78) : size});
   }
   return out;
 }
@@ -140,7 +156,9 @@ export async function parseMessage(source, {mailboxEmail, uid, folder, mailboxId
   const parsed = await simpleParser(source, {skipImageLinks: true, skipTextToHtml: true, skipTextLinks: true});
   const from = addresses(parsed.from)[0] || {address: '', name: ''};
   const text = parsed.text?.trim() ? parsed.text : parsed.html ? htmlToText(parsed.html, {wordwrap: false, selectors: [{selector: 'img', format: 'skip'}, {selector: 'a', options: {ignoreHref: true}}]}) : '';
-  const attachments = bodyStructure ? structureAttachments(bodyStructure) : (parsed.attachments || []).filter(item => !item.related && item.contentDisposition !== 'inline').map(item => ({filename: String(item.filename || 'Без имени').slice(0, 255), content_type: String(item.contentType || 'application/octet-stream').slice(0, 120), size: Number(item.size) || 0}));
+  const attachments = bodyStructure
+    ? structureAttachments(bodyStructure)
+    : (parsed.attachments || []).filter(item => !item.related && item.contentDisposition !== 'inline').map((item, index) => ({part_id: '', filename: String(item.filename || 'Без имени').slice(0, 255), content_type: String(item.contentType || 'application/octet-stream').slice(0, 120), size: Number(item.size) || 0}));
   return {
     message_id: messageIds(parsed.messageId)[0] || `<opencrm.${mailboxId}.${validity}.${uid}@missing-message-id>`,
     in_reply_to: messageIds(parsed.inReplyTo)[0] || '',
@@ -153,7 +171,7 @@ export async function parseMessage(source, {mailboxEmail, uid, folder, mailboxId
     attachments: attachments.slice(0, 100),
     sent_at: stamp(parsed.date || internalDate),
     direction: lower(from.address) === lower(mailboxEmail) ? 'outgoing' : 'incoming',
-    folder, uid,
+    folder, uid, uidvalidity: validity == null ? '' : String(validity),
   };
 }
 
@@ -229,10 +247,96 @@ async function bySubject(db, letter, own) {
   return deals.size === 1 ? {deal_id: [...deals][0], linked_by: 'subject'} : null;
 }
 
-async function storeLetter(db, letter, {mailboxId, userId = null, dealId, linkedBy, read = false}) {
-  const result = await db.prepare(`INSERT INTO emails (mailbox_id,deal_id,linked_by,direction,message_id,in_reply_to,references_json,from_address,from_name,reply_to,to_json,cc_json,subject,subject_key,body,attachments_json,sent_at,user_id,folder,uid,read_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CASE WHEN ? THEN now_text() END) ON CONFLICT (message_id) DO NOTHING`).run(mailboxId, dealId ?? null, dealId ? linkedBy : '', letter.direction, letter.message_id, letter.in_reply_to, JSON.stringify(letter.references), letter.from_address, letter.from_name, letter.reply_to, JSON.stringify(letter.to), JSON.stringify(letter.cc), letter.subject, subjectKey(letter.subject), letter.body, JSON.stringify(letter.attachments), letter.sent_at, userId, letter.folder || '', letter.uid ?? null, read || letter.direction === 'outgoing' ? 1 : 0);
+async function insertAttachmentMetadata(db, emailId, attachments) {
+  for (let index = 0; index < (attachments || []).length; index++) {
+    const file = attachments[index] || {};
+    const partId = String(file.part_id || file.part || '').trim().slice(0, 120) || `legacy-${index + 1}`;
+    const pending = !!String(file.part_id || file.part || '').trim();
+    await db.prepare(`INSERT INTO email_attachments (email_id,part_id,filename,mime_type,byte_size,state,error_code)
+      VALUES (?,?,?,?,?,?,?) ON CONFLICT (email_id,part_id) DO NOTHING`).run(emailId, partId, String(file.filename || 'Без имени').slice(0, 255), String(file.content_type || file.mime_type || 'application/octet-stream').slice(0, 120), Number(file.size || file.byte_size) || 0, pending ? 'pending' : 'missing', pending ? '' : 'part_unknown');
+  }
+}
+
+async function storeLetter(db, letter, {mailboxId, userId = null, dealId, linkedBy, read = false, meta = true}) {
+  const result = await db.prepare(`INSERT INTO emails (mailbox_id,deal_id,linked_by,direction,message_id,in_reply_to,references_json,from_address,from_name,reply_to,to_json,cc_json,subject,subject_key,body,attachments_json,sent_at,user_id,folder,uid,uidvalidity,read_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CASE WHEN ? THEN now_text() END) ON CONFLICT (message_id) DO NOTHING`).run(mailboxId, dealId ?? null, dealId ? linkedBy : '', letter.direction, letter.message_id, letter.in_reply_to, JSON.stringify(letter.references), letter.from_address, letter.from_name, letter.reply_to, JSON.stringify(letter.to), JSON.stringify(letter.cc), letter.subject, subjectKey(letter.subject), letter.body, JSON.stringify(letter.attachments), letter.sent_at, userId, letter.folder || '', letter.uid ?? null, String(letter.uidvalidity || ''), read || letter.direction === 'outgoing' ? 1 : 0);
+  if (result.changes && meta && Array.isArray(letter.attachments) && letter.attachments.length) {
+    const email = await db.prepare('SELECT id FROM emails WHERE message_id=?').get(letter.message_id);
+    if (email) await insertAttachmentMetadata(db, email.id, letter.attachments);
+  }
+  if(result.changes){const email=await db.prepare('SELECT id,mailbox_id,message_id,in_reply_to,references_json FROM emails WHERE message_id=?').get(letter.message_id);await assignThread(db,email);if(letter.body_html)await db.prepare('UPDATE emails SET body_html=? WHERE id=?').run(letter.body_html,email.id)}
   return result.changes;
+}
+
+const safeStorageKey = key => /^[a-z0-9][a-z0-9-]{0,120}$/i.test(String(key || ''));
+const storedPath = (dir, key) => {
+  if (!safeStorageKey(key)) throw new MailError(500, 'Неверный ключ файла вложения');
+  return resolve(dir, key);
+};
+const cleanupStored = (dir, files) => {
+  for (const file of files || []) {
+    if (file.storage_key) { try { unlinkSync(storedPath(dir, file.storage_key)); } catch {} }
+  }
+};
+function prepareOutgoingFiles(files, storageDir) {
+  const prepared = [];
+  try {
+    for (const file of files || []) {
+      const key = `mail-${randomBytes(24).toString('hex')}`;
+      const target = storedPath(storageDir, key);
+      writeFileSync(target, file.bytes, {flag: 'wx', mode: 0o600});
+      prepared.push({...file, storage_key: key, sha256: createHash('sha256').update(file.bytes).digest('hex'), byte_size: file.bytes.length});
+    }
+  } catch (error) {
+    cleanupStored(storageDir, prepared);
+    throw new MailError(500, 'Не удалось сохранить вложение письма. Письмо не отправлено');
+  }
+  return prepared;
+}
+async function insertStoredAttachments(db, emailId, files) {
+  for (let index = 0; index < (files || []).length; index++) {
+    const file = files[index];
+    await db.prepare(`INSERT INTO email_attachments (email_id,part_id,filename,mime_type,byte_size,storage_key,sha256,state,error_code)
+      VALUES (?,?,?,?,?,?,?,'stored','') ON CONFLICT (email_id,part_id) DO UPDATE SET
+      filename=excluded.filename,mime_type=excluded.mime_type,byte_size=excluded.byte_size,storage_key=excluded.storage_key,sha256=excluded.sha256,state='stored',error_code='',updated_at=CURRENT_TIMESTAMP`)
+      .run(emailId, `out:${index + 1}`, String(file.filename || 'Без имени').slice(0, 255), String(file.content_type || 'application/octet-stream').slice(0, 120), file.byte_size, file.storage_key, file.sha256);
+  }
+}
+
+const attachmentLoads=new Map();
+export async function loadAttachment(db,box,email,file,{storageDir=mailUploadDir()}={}){
+  if(file.storage_key){try{return {bytes:readFileSync(storedPath(storageDir,file.storage_key)),file}}catch(error){if(error.code!=='ENOENT')throw error}}
+  if(attachmentLoads.has(file.id))return attachmentLoads.get(file.id);
+  if(attachmentLoads.size>=4)throw new MailError(429,'Загрузка вложений занята, повторите позже');
+  const work=(async()=>{
+    const mailbox=await db.prepare('SELECT * FROM mailboxes WHERE id=? AND enabled=1').get(email.mailbox_id);
+    if(!mailbox||!email.folder)throw new MailError(409,'Исходный ящик или папка недоступны');
+    if(Number(file.byte_size)>maxAttachmentBytes())throw new MailError(413,'Вложение превышает допустимый размер');
+    const client=await mailHooks.imapClient(await imapOptions(mailbox,box.open(mailbox.secret)));
+    const timeout=setTimeout(()=>client.close?.(),30000);let lock;
+    try{
+      await client.connect();lock=await client.getMailboxLock(email.folder);
+      let uid=email.uid;
+      if(!email.uidvalidity||String(client.mailbox.uidValidity)!==email.uidvalidity){
+        const matches=await client.search({header:{'message-id':email.message_id}},{uid:true});
+        if(matches.length!==1)throw new MailError(409,'Письмо перемещено: не удалось однозначно найти оригинал');uid=matches[0];
+      }
+      const original=await client.fetchOne(String(uid),{uid:true,envelope:true,bodyStructure:true},{uid:true});
+      if(!original||messageIds(original.envelope?.messageId)[0]!==email.message_id)throw new MailError(409,'Идентификатор письма изменился');
+      let part=file.part_id;
+      if(!/^\d+(\.\d+)*$/.test(part)){
+        const matches=structureAttachments(original.bodyStructure).filter(entry=>entry.filename===file.filename);
+        if(matches.length!==1)throw new MailError(409,'Не удалось определить MIME-часть вложения');part=matches[0].part_id;
+      }
+      const download=await client.download(String(uid),part,{uid:true});if(!download.content)throw new MailError(404,'Вложение не найдено');
+      const chunks=[];let size=0;
+      for await(const chunk of download.content){size+=chunk.length;if(size>maxAttachmentBytes()){download.content.destroy();throw new MailError(413,'Вложение превышает допустимый размер')}chunks.push(chunk)}
+      const bytes=Buffer.concat(chunks),stored=prepareOutgoingFiles([{filename:file.filename,bytes,content_type:file.mime_type}],storageDir)[0];
+      try{await db.prepare("UPDATE email_attachments SET storage_key=?,sha256=?,byte_size=?,state='stored',error_code='',updated_at=CURRENT_TIMESTAMP WHERE id=?").run(stored.storage_key,stored.sha256,bytes.length,file.id)}catch(error){cleanupStored(storageDir,[stored]);throw error}
+      return {bytes,file};
+    }finally{lock?.release();try{await client.logout()}catch{client.close?.()}finally{clearTimeout(timeout)}}
+  })();attachmentLoads.set(file.id,work);
+  try{return await work}finally{attachmentLoads.delete(file.id)}
 }
 
 // Unlinked letters of the last days get another chance: a contact may have been added since, or a
@@ -281,7 +385,7 @@ export async function syncMailbox(db, box, id, {now = Date.now} = {}) {
         const lock = await client.getMailboxLock(path);
         try {
           const validity = String(client.mailbox.uidValidity);
-          let folder = state[path], uids;
+          const live=!!state[path];let folder = state[path], uids;
           if (!folder || folder.validity !== validity) {
             folder = state[path] = {validity, last: 0};
             uids = await client.search({since: new Date(now() - Number(mailbox.history_days) * 864e5)}, {uid: true}) || [];
@@ -299,7 +403,10 @@ export async function syncMailbox(db, box, id, {now = Date.now} = {}) {
               if (await db.prepare('SELECT 1 FROM emails WHERE message_id=?').get(letter.message_id)) continue;
               const found = await findDeal(db, letter, {own, known});
               letter.direction = await letterDirection(db, letter, found?.deal_id, own);
-              added += await storeLetter(db, letter, {mailboxId: mailbox.id, dealId: found?.deal_id, linkedBy: found?.linked_by, read: !!message.flags?.has?.('\\Seen')});
+              await db.transaction(async()=>{
+                const inserted=await storeLetter(db, letter, {mailboxId: mailbox.id, dealId: found?.deal_id, linkedBy: found?.linked_by, read: !!message.flags?.has?.('\\Seen')});added+=inserted;
+                if(inserted&&live&&letter.direction==='incoming'&&found?.deal_id)await enqueueAutomation(db,found.deal_id,'email.incoming','email:'+letter.message_id);
+              })();
             }
             folder.last = Math.max(folder.last, ...chunk);
             await db.prepare('UPDATE mailboxes SET sync_state=? WHERE id=?').run(JSON.stringify(state), mailbox.id);
@@ -343,15 +450,15 @@ function quote(letter) {
   return `${when}, ${letter.from_name ? `${letter.from_name} <${letter.from_address}>` : letter.from_address} пишет:\n${lines}`;
 }
 
-async function deliver(db, box, mailbox, {to, cc, subject, text, attachments=[], inReplyTo = '', references = []}) {
+async function deliver(db, box, mailbox, {to, cc, subject, text, html, attachments=[], inReplyTo = '', references = []}) {
   const messageId = `<${randomUUID()}@${mailbox.email.split('@')[1]}>`;
   const transport = await mailHooks.smtpTransport(await smtpOptions(mailbox, box.open(mailbox.secret)));
   try {
-    await transport.sendMail({from: {name: mailbox.name || '', address: mailbox.email}, to, cc: cc.length ? cc : undefined, subject, text, html:emailHtml(text), attachments:attachments.map(file=>({filename:file.filename,content:file.bytes,contentType:file.content_type})), disableFileAccess:true,disableUrlAccess:true, messageId, ...(inReplyTo ? {inReplyTo, references: references.join(' ')} : {})});
+    await transport.sendMail({from: {name: mailbox.name || '', address: mailbox.email}, to, cc: cc.length ? cc : undefined, subject, text, html:html||emailHtml(text), attachments:attachments.map(file=>({filename:file.filename,content:file.bytes,contentType:file.content_type,...(file.cid?{cid:file.cid,contentDisposition:'inline'}:{})})), disableFileAccess:true,disableUrlAccess:true, messageId, ...(inReplyTo ? {inReplyTo, references: references.join(' ')} : {})});
   } catch (error) {
     throw new MailError(502, `Письмо не отправлено: ${String(error?.response || error?.message || error).slice(0, 300)}`);
   } finally { transport.close?.(); }
-  return {direction: 'outgoing', message_id: messageId, in_reply_to: inReplyTo, references, from_address: lower(mailbox.email), from_name: mailbox.name || '', reply_to: '', to: to.map(address => ({address, name: ''})), cc: cc.map(address => ({address, name: ''})), subject, body: text.slice(0, maxBody), attachments: attachments.map(file=>({filename:file.filename,content_type:file.content_type,size:file.bytes.length})), sent_at: stamp(new Date()), folder: '', uid: null};
+  return {direction: 'outgoing', message_id: messageId, in_reply_to: inReplyTo, references, from_address: lower(mailbox.email), from_name: mailbox.name || '', reply_to: '', to: to.map(address => ({address, name: ''})), cc: cc.map(address => ({address, name: ''})), subject, body_html:html||'', body: text.slice(0, maxBody), attachments: attachments.map(file=>({filename:file.filename,content_type:file.content_type,size:file.bytes.length})), sent_at: stamp(new Date()), folder: '', uid: null};
 }
 const recipientList = (list, name, required) => {
   if (list === undefined || list === null) list = [];
@@ -371,21 +478,39 @@ export function outgoingAttachments(input=[]){
     return {filename:file.filename.replace(/[\\/\r\n\x00]/g,'_'),bytes,content_type:typeof file.content_type==='string'&&/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(file.content_type)?file.content_type:'application/octet-stream'};
   });
 }
-export async function sendNew(db, box, {mailboxId, user, to, cc, subject, text, attachments, dealId = null, maxRecipients = Infinity}) {
+export async function sendNew(db, box, {mailboxId, user, to, cc, subject, text, attachments, dealId = null, maxRecipients = Infinity, storageDir = mailUploadDir(), html}) {
   const mailbox = await db.prepare('SELECT * FROM mailboxes WHERE id=? AND enabled=1').get(Number(mailboxId) || 0);
   if (!mailbox) bad('Выберите подключённый ящик');
   const toList = recipientList(to, 'to', true), ccList = recipientList(cc, 'cc').filter(address => !toList.includes(address));
   recipientCap(toList, ccList, maxRecipients);
   if (typeof subject !== 'string' || subject.length > 998) bad('Тема: до 998 символов');
-  if (typeof text !== 'string' || !text.trim() || text.length > 50000) bad('Напишите текст письма');
-  const sent = await deliver(db, box, mailbox, {to: toList, cc: ccList, subject: subject.trim(), text: text.trim(), attachments:outgoingAttachments(attachments)});
-  const own = await connectedAddresses(db);
-  const found = dealId ? {deal_id: dealId, linked_by: 'sent'} : await findDeal(db, sent, {own});
-  await storeLetter(db, sent, {mailboxId: mailbox.id, userId: user.id, dealId: found?.deal_id, linkedBy: found?.linked_by});
-  return await db.prepare('SELECT * FROM emails WHERE message_id=?').get(sent.message_id);
+  if (typeof text !== 'string' || !text.trim()&&!html || text.length > 50000) bad('Напишите текст письма');
+  const rich=await prepareRichMail(html);if(rich)text=rich.text;if(text.length>50000||!text.trim()&&!rich?.files.length)bad('Напишите текст письма, до 50000 символов');
+  const outgoing=[...outgoingAttachments(attachments),...(rich?.files||[])];if(outgoing.reduce((sum,file)=>sum+file.bytes.length,0)>15*1024*1024)bad('Вложения: не больше 15 МБ суммарно');
+  const files = prepareOutgoingFiles(outgoing, storageDir);
+  let sent;
+  try {
+    sent = await deliver(db, box, mailbox, {to: toList, cc: ccList, subject: subject.trim(), text: text.trim(), html:rich?.html, attachments: files});
+  } catch (error) {
+    cleanupStored(storageDir, files);
+    throw error;
+  }
+  try {
+    const own = await connectedAddresses(db);
+    const found = dealId ? {deal_id: dealId, linked_by: 'sent'} : await findDeal(db, sent, {own});
+    await db.transaction(async () => {
+      await storeLetter(db, sent, {mailboxId: mailbox.id, userId: user.id, dealId: found?.deal_id, linkedBy: found?.linked_by, meta: false});
+      const saved = await db.prepare('SELECT id FROM emails WHERE message_id=?').get(sent.message_id);
+      if (saved) await insertStoredAttachments(db, saved.id, files);
+    })();
+  } catch (error) {
+    cleanupStored(storageDir, files);
+    throw new MailError(500, 'Письмо отправлено, но запись в CRM не удалась. Не отправляйте его повторно без проверки');
+  }
+  return await withAttachmentRows(db, await db.prepare('SELECT * FROM emails WHERE message_id=?').get(sent.message_id));
 }
 
-export async function sendReply(db, box, {original, user, text, attachments, to, cc, all = false, withQuote = true, maxRecipients = Infinity}) {
+export async function sendReply(db, box, {original, user, text, attachments, to, cc, all = false, withQuote = true, maxRecipients = Infinity, storageDir = mailUploadDir(), html}) {
   const mailbox = original.mailbox_id && await db.prepare('SELECT * FROM mailboxes WHERE id=?').get(original.mailbox_id);
   if (!mailbox) throw new MailError(409, 'Ящик этого письма отключён от CRM — ответить из карточки нельзя');
   if (!mailbox.enabled) throw new MailError(409, `Ящик ${mailbox.email} выключен в настройках почты`);
@@ -395,25 +520,62 @@ export async function sendReply(db, box, {original, user, text, attachments, to,
   const toList = check(to, 'to') ?? defaults.to, ccList = check(cc, 'cc') ?? defaults.cc;
   if (!toList.length) bad('Укажите получателя');
   recipientCap(toList, ccList.filter(address => !toList.includes(address)), maxRecipients);
-  if (typeof text !== 'string' || !text.trim() || text.length > 50000) bad('Напишите текст ответа');
-  const body = withQuote && letter.body ? `${text.trim()}\n\n${quote(letter)}` : text.trim();
+  if (typeof text !== 'string' || !text.trim()&&!html || text.length > 50000) bad('Напишите текст ответа');
   const references = [...new Set([...letter.references, letter.message_id])].slice(-50);
-  const sent = await deliver(db, box, mailbox, {to: toList, cc: ccList, subject: reSubject(letter.subject || ''), text: body, attachments:outgoingAttachments(attachments), inReplyTo: letter.message_id, references});
-  await storeLetter(db, sent, {mailboxId: mailbox.id, userId: user.id, dealId: original.deal_id, linkedBy: 'reply'});
-  return await db.prepare('SELECT * FROM emails WHERE message_id=?').get(sent.message_id);
+  const rich=await prepareRichMail(html);if(rich)text=rich.text;if(text.length>50000||!text.trim()&&!rich?.files.length)bad('Напишите текст письма, до 50000 символов');
+  const body = withQuote && letter.body ? `${text.trim()}\n\n${quote(letter)}` : text.trim();
+  const outgoing=[...outgoingAttachments(attachments),...(rich?.files||[])];if(outgoing.reduce((sum,file)=>sum+file.bytes.length,0)>15*1024*1024)bad('Вложения: не больше 15 МБ суммарно');
+  const files = prepareOutgoingFiles(outgoing, storageDir);
+  let sent;
+  try {
+    sent = await deliver(db, box, mailbox, {to: toList, cc: ccList, subject: reSubject(letter.subject || ''), text: body, html:rich?rich.html+(withQuote&&letter.body?emailHtml(quote(letter)):''):undefined, attachments: files, inReplyTo: letter.message_id, references});
+  } catch (error) {
+    cleanupStored(storageDir, files);
+    throw error;
+  }
+  try {
+    await db.transaction(async () => {
+      await storeLetter(db, sent, {mailboxId: mailbox.id, userId: user.id, dealId: original.deal_id, linkedBy: 'reply', meta: false});
+      const saved = await db.prepare('SELECT id FROM emails WHERE message_id=?').get(sent.message_id);
+      if (saved) await insertStoredAttachments(db, saved.id, files);
+    })();
+  } catch (error) {
+    cleanupStored(storageDir, files);
+    throw new MailError(500, 'Письмо отправлено, но запись в CRM не удалась. Не отправляйте его повторно без проверки');
+  }
+  return await withAttachmentRows(db, await db.prepare('SELECT * FROM emails WHERE message_id=?').get(sent.message_id));
 }
 
 // ---------- views ----------
 export function emailRow(row) {
   return {...row, references: json(row.references_json, []), to: json(row.to_json, []), cc: json(row.cc_json, []), attachments: json(row.attachments_json, [])};
 }
+const attachmentView = row => ({id: Number(row.id), filename: row.filename, content_type: row.mime_type, size: Number(row.byte_size) || 0, state: row.state, error_code: row.error_code || ''});
+async function withAttachmentRows(db, row) {
+  if (!row) return row;
+  const rows = await db.prepare('SELECT id,filename,mime_type,byte_size,state,error_code FROM email_attachments WHERE email_id=? ORDER BY id').all(row.id);
+  return rows.length ? {...row, attachment_rows: rows.map(attachmentView)} : row;
+}
+export async function hydrateEmails(db, rows) {
+  if (!rows?.length) return rows;
+  const ids = rows.map(row => Number(row.id));
+  const found = await db.prepare(`SELECT id,email_id,filename,mime_type,byte_size,state,error_code FROM email_attachments WHERE email_id IN (${ids.map(() => '?').join(',')}) ORDER BY email_id,id`).all(...ids);
+  const byEmail = new Map();
+  for (const row of found) {
+    const list = byEmail.get(Number(row.email_id)) || [];
+    list.push(attachmentView(row));
+    byEmail.set(Number(row.email_id), list);
+  }
+  return rows.map(row => byEmail.has(Number(row.id)) ? {...row, attachment_rows: byEmail.get(Number(row.id))} : row);
+}
 export function emailView(row, {preview = false} = {}) {
-  const item = emailRow(row), long = preview && item.body.length > previewBody;
-  return {id: item.id, trashed:!!item.deleted_at, mailbox_id: item.mailbox_id, mailbox: item.mailbox_email || null, deal_id: item.deal_id, linked_by: item.linked_by || null, direction: item.direction, message_id: item.message_id, in_reply_to: item.in_reply_to || null, references: item.references, from: {address: item.from_address, name: item.from_name}, reply_to: item.reply_to || null, to: item.to, cc: item.cc, subject: item.subject, text: long ? item.body.slice(0, previewBody) : item.body, text_truncated: long, attachments: item.attachments, sent_at: item.sent_at, user_id: item.user_id, author: item.author || null, read: !!item.read_at, ...(item.deal_name !== undefined ? {deal_name: item.deal_name} : {}), created_at: item.created_at};
+  const {attachment_rows, ...rest} = emailRow(row);
+  const item = {...rest, attachments: attachment_rows || rest.attachments}, long = preview && item.body.length > previewBody;
+  return {id: item.id, trashed:!!item.deleted_at, mailbox_id: item.mailbox_id, mailbox: item.mailbox_email || null, deal_id: item.deal_id, linked_by: item.linked_by || null, direction: item.direction, message_id: item.message_id, in_reply_to: item.in_reply_to || null, references: item.references, from: {address: item.from_address, name: item.from_name}, reply_to: item.reply_to || null, to: item.to, cc: item.cc, subject: item.subject, html:preview?undefined:item.body_html||'', text: long ? item.body.slice(0, previewBody) : item.body, text_truncated: long, attachments: item.attachments, sent_at: item.sent_at, user_id: item.user_id, author: item.author || null, read: !!item.read_at, ...(item.deal_name !== undefined ? {deal_name: item.deal_name} : {}), created_at: item.created_at};
 }
 export const emailSelect = 'SELECT e.*,m.email mailbox_email,u.name author FROM emails e LEFT JOIN mailboxes m ON m.id=e.mailbox_id LEFT JOIN users u ON u.id=e.user_id';
 export async function dealEmails(db, dealId) {
-  return (await db.prepare(`${emailSelect} WHERE e.deal_id=? AND e.deleted_at IS NULL ORDER BY e.sent_at,e.id LIMIT 1000`).all(dealId)).map(row => emailView(row, {preview: true}));
+  return (await hydrateEmails(db, await db.prepare(`${emailSelect} WHERE e.deal_id=? AND e.deleted_at IS NULL ORDER BY e.sent_at,e.id LIMIT 1000`).all(dealId))).map(row => emailView(row, {preview: true}));
 }
 
 // ---------- settings and routes ----------
@@ -600,8 +762,18 @@ export function registerMail(app, db, {auth, admin, audit, requirePermission, se
   const visibleLetter = async (req, id) => {
     const scope = visible(req), row = await db.prepare(`${listSelect} WHERE e.id=? AND ${scope.sql}`).get(Number(id) || 0, ...scope.params);
     if (!row) throw new MailError(404, 'Письмо не найдено');
-    return row;
+    if(!await db.prepare('SELECT id FROM email_attachments WHERE email_id=? LIMIT 1').get(row.id))await insertAttachmentMetadata(db,row.id,json(row.attachments_json,[]));
+    return withAttachmentRows(db,row);
   };
+  app.get('/api/mail/emails/:id/attachments/:fileId',auth,route(async(req,res)=>{
+    const email=await visibleLetter(req,req.params.id);
+    if(email.deal_id){const deal=await db.prepare('SELECT d.*,u.group_id owner_group_id FROM deals d LEFT JOIN users u ON u.id=d.owner_id WHERE d.id=?').get(email.deal_id);if(!req.access.canFileRow('download','deal',deal))throw new MailError(403,'Нет прав на скачивание')}
+    else if(!req.access.policy?.files?.download)throw new MailError(403,'Нет прав на скачивание');
+    const file=await db.prepare('SELECT * FROM email_attachments WHERE id=? AND email_id=?').get(Number(req.params.fileId)||0,email.id);if(!file)throw new MailError(404,'Вложение не найдено');
+    const {bytes}=await loadAttachment(db,box,email,file);
+    await audit(req,'email.attachment_downloaded',{target:`email:${email.id}/attachment:${file.id}`});
+    res.set('Content-Disposition',`attachment; filename="attachment"; filename*=UTF-8''${encodeURIComponent(file.filename).replace(/['()*]/g,char=>'%'+char.charCodeAt(0).toString(16))}`).type('application/octet-stream').send(bytes);
+  }));
   app.get('/api/mail/summary', auth, route(async (req, res) => {
     const scope = visible(req);
     const unread = (await db.prepare(`SELECT COUNT(*) n FROM emails e WHERE e.deleted_at IS NULL AND e.read_at IS NULL AND e.direction='incoming' AND ${scope.sql}`).get(...scope.params)).n;
@@ -609,13 +781,15 @@ export function registerMail(app, db, {auth, admin, audit, requirePermission, se
     // mailboxes: every connected one (the folder filter); send_mailboxes: the ones this employee may write from.
     res.json({unread: Number(unread), can_send: senders.length > 0, send_mailboxes: senders, max_recipients: maxRecipients, mailboxes: (await db.prepare('SELECT id,email,name FROM mailboxes WHERE enabled=1 ORDER BY id').all()).map(row => ({id: row.id, email: row.email, name: row.name}))});
   }));
-  const threadKey=`jsonb_build_array(e.mailbox_id,CASE WHEN e.subject_key='' THEN e.message_id ELSE e.subject_key END,lower(CASE WHEN e.direction='incoming' THEN e.from_address ELSE COALESCE((e.to_json::jsonb->0->>'address'),'') END))::text`;
+  const threadKey="jsonb_build_array(e.mailbox_id,COALESCE(NULLIF(e.thread_id,''),e.message_id))::text";
+  let backfill;const readyThreads=()=>backfill||=(ensureThreads(db).finally(()=>{backfill=null}));
   app.post('/api/mail/emails/:id/trash',auth,route(async(req,res)=>{
     const row=await visibleLetter(req,req.params.id),restore=req.body.restore===true;
     await db.prepare('UPDATE emails SET deleted_at=? WHERE id=?').run(restore?null:stamp(new Date()),row.id);
     await audit(req,restore?'email.restored':'email.trashed',{target:`email:${row.id}`});res.json({ok:true});
   }));
   app.get('/api/mail/emails', auth, route(async (req, res) => {
+    await readyThreads();
     const scope = visible(req), where = [scope.sql], params = [...scope.params];
     const folder = String(req.query.folder || 'inbox');
     where.push(folder==='trash'?'e.deleted_at IS NOT NULL':'e.deleted_at IS NULL');
@@ -631,13 +805,18 @@ export function registerMail(app, db, {auth, admin, audit, requirePermission, se
     const rows = req.query.grouped==='1'
       ? await db.prepare(`WITH selected AS (SELECT e.*,m.email mailbox_email,u.name author,d.name deal_name,COUNT(*) OVER(PARTITION BY ${threadKey}) thread_count,COUNT(*) FILTER(WHERE e.read_at IS NULL AND e.direction='incoming') OVER(PARTITION BY ${threadKey}) thread_unread,ROW_NUMBER() OVER(PARTITION BY ${threadKey} ORDER BY e.sent_at DESC,e.id DESC) thread_row FROM emails e LEFT JOIN mailboxes m ON m.id=e.mailbox_id LEFT JOIN users u ON u.id=e.user_id LEFT JOIN deals d ON d.id=e.deal_id WHERE ${where.join(' AND ')}) SELECT * FROM selected WHERE thread_row=1 ORDER BY sent_at DESC,id DESC LIMIT ? OFFSET ?`).all(...params,limit+1,offset)
       : await db.prepare(`${listSelect} WHERE ${where.join(' AND ')} ORDER BY e.sent_at DESC,e.id DESC LIMIT ? OFFSET ?`).all(...params, limit + 1, offset);
-    res.json({items: rows.slice(0, limit).map(row => { const view = emailView(row, {preview: true}); view.text = view.text.slice(0, 300); if(row.thread_count){view.thread_count=Number(row.thread_count);view.read=Number(row.thread_unread)===0;}return view; }), more: rows.length > limit});
+    res.json({items: (await hydrateEmails(db,rows.slice(0, limit))).map(row => { const view = emailView(row, {preview: true}); view.text = view.text.slice(0, 300); if(row.thread_count){view.thread_count=Number(row.thread_count);view.read=Number(row.thread_unread)===0;}return view; }), more: rows.length > limit});
   }));
   app.get('/api/mail/emails/:id', auth, route(async (req, res) => {
+    await readyThreads();
     const row = await visibleLetter(req, req.params.id), scope = visible(req);
     if (!row.read_at) await db.prepare('UPDATE emails SET read_at=now_text() WHERE id=? AND read_at IS NULL').run(row.id);
-    const thread = await db.prepare(`${listSelect} WHERE ${scope.sql} AND e.deleted_at IS NULL AND e.id<>? AND (${threadKey}=(SELECT ${threadKey} FROM emails e WHERE e.id=?) OR e.message_id IN (SELECT jsonb_array_elements_text(references_json::jsonb) FROM emails WHERE id=? UNION SELECT in_reply_to FROM emails WHERE id=?) OR e.in_reply_to=? OR jsonb_exists(e.references_json::jsonb, ?)) ORDER BY e.sent_at,e.id LIMIT 100`).all(...scope.params, row.id, row.id, row.id, row.id, row.message_id, row.message_id);
-    res.json({...emailView({...row, read_at: row.read_at || 'now'}), thread: thread.map(item => emailView(item, {preview: true}))});
+    const thread = await db.prepare(`${listSelect} WHERE ${scope.sql} AND e.deleted_at IS NULL AND e.id<>? AND ${threadKey}=(SELECT ${threadKey} FROM emails e WHERE e.id=?) ORDER BY e.sent_at,e.id LIMIT 200`).all(...scope.params,row.id,row.id);
+    res.json({...emailView({...row, read_at: row.read_at || 'now'}), thread: (await hydrateEmails(db,thread)).map(item => emailView(item, {preview: true}))});
+  }));
+  app.post('/api/mail/emails/:id/read-thread',auth,route(async(req,res)=>{
+    await readyThreads();const row=await visibleLetter(req,req.params.id),scope=visible(req);
+    await db.prepare(`UPDATE emails SET read_at=now_text() WHERE id IN(SELECT e.id FROM emails e WHERE e.deleted_at IS NULL AND ${scope.sql} AND ${threadKey}=(SELECT ${threadKey} FROM emails e WHERE e.id=?))`).run(...scope.params,row.id);res.json({ok:true});
   }));
   app.post('/api/mail/emails/:id/read', auth, route(async (req, res) => {
     const row = await visibleLetter(req, req.params.id);
@@ -651,7 +830,7 @@ export function registerMail(app, db, {auth, admin, audit, requirePermission, se
   }));
   app.post('/api/mail/emails/:id/reply', auth, route(async (req, res) => {
     const original = await visibleLetter(req, req.params.id), body = req.body || {};
-    const sent = await sendAs(req, original.mailbox_id, () => sendReply(db, box, {original, user: req.user, text: body.text, attachments:body.attachments, to: body.to, cc: body.cc, all: body.reply_all === true, withQuote: body.quote !== false, maxRecipients}));
+    const sent = await sendAs(req, original.mailbox_id, () => sendReply(db, box, {original, user: req.user, text: body.text, html:body.html, attachments:body.attachments, to: body.to, cc: body.cc, all: body.reply_all === true, withQuote: body.quote !== false, maxRecipients}));
     await audit(req, 'email.sent', {target: `email:${sent.id}`, details: `${original.deal_id ? `Сделка ${original.deal_id}; ` : ''}кому: ${emailRow(sent).to.map(item => item.address).join(', ')}`});
     res.status(201).json(emailView({...sent, mailbox_email: original.mailbox_email, author: req.user.name}));
   }));
@@ -661,7 +840,7 @@ export function registerMail(app, db, {auth, admin, audit, requirePermission, se
       const deal = await db.prepare(`SELECT d.id FROM deals d WHERE d.id=? AND d.deleted_at IS NULL AND (${req.access.sqlText('deal','read','d')})`).get(dealId);
       if (!deal) throw new MailError(404, 'Сделка не найдена');
     }
-    const sent = await sendAs(req, body.mailbox_id, () => sendNew(db, box, {mailboxId: body.mailbox_id, user: req.user, to: body.to, cc: body.cc, subject: body.subject ?? '', text: body.text, attachments:body.attachments, dealId, maxRecipients}));
+    const sent = await sendAs(req, body.mailbox_id, () => sendNew(db, box, {mailboxId: body.mailbox_id, user: req.user, to: body.to, cc: body.cc, subject: body.subject ?? '', text: body.text, html:body.html, attachments:body.attachments, dealId, maxRecipients}));
     await audit(req, 'email.sent', {target: `email:${sent.id}`, details: `${sent.deal_id ? `Сделка ${sent.deal_id}; ` : ''}кому: ${emailRow(sent).to.map(item => item.address).join(', ')}`});
     res.status(201).json(emailView({...sent, author: req.user.name}));
   }));
@@ -700,7 +879,8 @@ export function registerMail(app, db, {auth, admin, audit, requirePermission, se
     if (req.access?.canMail('read') !== true) throw new MailError(403, 'Нет прав на чтение почты');
     const row = await db.prepare(`${emailSelect} WHERE e.id=? AND e.deal_id=? AND e.deleted_at IS NULL`).get(Number(req.params.emailId) || 0, Number(req.params.id));
     if (!row) throw new MailError(404, 'Письмо не найдено');
-    return row;
+    if(!await db.prepare('SELECT id FROM email_attachments WHERE email_id=? LIMIT 1').get(row.id))await insertAttachmentMetadata(db,row.id,json(row.attachments_json,[]));
+    return withAttachmentRows(db,row);
   };
   app.get('/api/deals/:id/emails', auth, route(async (req, res) => {
     if (req.access?.canMail('read') !== true) throw new MailError(403, 'Нет прав на чтение почты');
@@ -709,7 +889,7 @@ export function registerMail(app, db, {auth, admin, audit, requirePermission, se
   app.get('/api/deals/:id/emails/:emailId', auth, route(async (req, res) => res.json(emailView(await dealLetter(req)))));
   app.post('/api/deals/:id/emails/:emailId/reply', auth, requirePermission('deal', 'edit'), route(async (req, res) => {
     const original = await dealLetter(req), body = req.body || {};
-    const sent = await sendAs(req, original.mailbox_id, () => sendReply(db, box, {original, user: req.user, text: body.text, attachments:body.attachments, to: body.to, cc: body.cc, all: body.reply_all === true, withQuote: body.quote !== false, maxRecipients}));
+    const sent = await sendAs(req, original.mailbox_id, () => sendReply(db, box, {original, user: req.user, text: body.text, html:body.html, attachments:body.attachments, to: body.to, cc: body.cc, all: body.reply_all === true, withQuote: body.quote !== false, maxRecipients}));
     await audit(req, 'email.sent', {target: `email:${sent.id}`, details: `Сделка ${original.deal_id}; кому: ${emailRow(sent).to.map(item => item.address).join(', ')}`});
     res.status(201).json(emailView({...sent, mailbox_email: original.mailbox_email, author: req.user.name}));
   }));

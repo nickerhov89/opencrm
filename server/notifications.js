@@ -45,11 +45,16 @@ export function registerNotifications(app, db, {auth}) {
     }
     const stamp = value => { const text = String(value || ''); return Date.parse(text.includes('T') ? text : text.replace(' ', 'T') + 'Z') || 0; };
     items.sort((a, b) => stamp(b.at) - stamp(a.at));
+    let preferences={};try{preferences=JSON.parse(user.notification_preferences||'{}')}catch{}
+    const filtered=items.filter(item=>preferences[item.kind]!==false);items.splice(0,items.length,...filtered);
+    const zone=(await db.prepare("SELECT value FROM app_settings WHERE key='time_zone'").get())?.value||'Europe/Moscow';
+    const clock=new Intl.DateTimeFormat('en-GB',{timeZone:zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(now),from=preferences.quiet_from||'00:00',to=preferences.quiet_to||'00:00';
+    const quiet=from!==to&&(from<to?clock>=from&&clock<to:clock>=from||clock<to);
     const seen = (await db.prepare('SELECT notifications_seen_at FROM users WHERE id=?').get(user.id))?.notifications_seen_at;
     const seenAt = seen ? stamp(seen) : 0;
     // An item is new when it appeared after the panel was last opened: a task «пора выполнить» an hour
     // before its time, an overdue task at its time, a letter or a request when it arrived.
-    const isNew = item => stamp(item.shown || item.at) > seenAt;
+    const isNew = item => !quiet&&stamp(item.shown || item.at) > seenAt;
     return {items: items.slice(0, 200).map(({shown, ...item}) => ({...item, new: isNew({shown, ...item})})), unseen: items.filter(isNew).length};
   }
   app.get('/api/notifications', auth, async (req, res) => res.json(await collect(req)));

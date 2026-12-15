@@ -1,3 +1,4 @@
+import {accountCalendarDate,parseTimestamp} from './date-time.js';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Trash2 } from 'lucide-react';
 import './task-result.css';
@@ -10,12 +11,12 @@ import TaskCalendar from './TaskCalendar.jsx';
 const dateOnly = date => new Date(date.getFullYear(),date.getMonth(),date.getDate());
 const monday = date => { const d=dateOnly(date); d.setDate(d.getDate()-(d.getDay()+6)%7); return d; };
 const plusDays = (date,n) => { const d=new Date(date); d.setDate(d.getDate()+n); return d; };
-const parseDate = value => value ? new Date(value.replace(' ','T')) : null;
+const parseDate = accountCalendarDate;
 
 function classify(task) {
-  const now=new Date(), today=dateOnly(now), tomorrow=plusDays(today,1), afterTomorrow=plusDays(today,2), nextWeek=plusDays(monday(now),7), afterNextWeek=plusDays(nextWeek,7), nextMonth=new Date(now.getFullYear(),now.getMonth()+1,1), due=parseDate(task.due_at);
+  const now=accountCalendarDate(new Date()), today=dateOnly(now), tomorrow=plusDays(today,1), afterTomorrow=plusDays(today,2), nextWeek=plusDays(monday(now),7), afterNextWeek=plusDays(nextWeek,7), nextMonth=new Date(now.getFullYear(),now.getMonth()+1,1), due=parseDate(task.due_at);
   if(!due) return 'future';
-  if(due<now&&!task.completed_at) return 'overdue';
+  if(parseTimestamp(task.due_at)<new Date()&&!task.completed_at) return 'overdue';
   if(due<tomorrow) return 'today';
   if(due<afterTomorrow) return 'tomorrow';
   if(due<nextWeek) return 'week';

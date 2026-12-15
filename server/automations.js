@@ -1,0 +1,105 @@
+import {syncConfig} from './amocrm-sync.js';
+const parse=(text,fallback=[])=>{try{return JSON.parse(text)}catch{return fallback}};
+const events=['deal.created','deal.stage_entered','email.incoming'];
+const actions=['create_task','add_note','set_field','create_followup_deal'];
+const fields=['name','amount','source','tags','owner_id'];
+const fail=message=>{throw Object.assign(new Error(message),{status:400})};
+export function automationEnabled(){const config=syncConfig();return process.env.OPENCRM_AUTOMATIONS_ENABLED!=='0'&&(config.mode==='off'||config.primary==='opencrm')}
+export function validateRule(body){
+ if(!body||typeof body.name!=='string'||!body.name.trim()||body.name.length>120||!events.includes(body.event)||!Array.isArray(body.actions)||!body.actions.length||body.actions.length>10)fail('Укажите название, событие и от 1 до 10 действий');
+ if(body.stage_id!=null&&body.stage_id!==''&&(!Number.isSafeInteger(Number(body.stage_id))||Number(body.stage_id)<1))fail('Некорректный этап');
+ const conditions=body.conditions||[];if(!Array.isArray(conditions)||conditions.length>10)fail('До 10 условий');
+ for(const condition of conditions){if(!condition||!([...fields].includes(condition.field)||/^field:[1-9]\d*$/.test(condition.field))||!['eq','contains','gte','lte'].includes(condition.op)||!['string','number'].includes(typeof condition.value)||String(condition.value).length>1000||['gte','lte'].includes(condition.op)&&!Number.isFinite(Number(condition.value)))fail('Некорректное условие')}
+ for(const action of body.actions){
+  if(!action||!actions.includes(action.type))fail('Неизвестное действие');
+  if(['create_task','add_note','create_followup_deal'].includes(action.type)&&(typeof action.text!=='string'||!action.text.trim()||action.text.length>2000))fail('Заполните текст действия');
+  if(action.type==='create_task'&&action.text.length>255||action.type==='create_followup_deal'&&action.text.length>255)fail('Название: до 255 символов');
+  if(!Number.isInteger(Number(action.days??0))||Number(action.days??0)<0||Number(action.days??0)>365)fail('Срок: от 0 до 365 дней');
+  if(action.owner_id!=null&&(!Number.isSafeInteger(Number(action.owner_id))||Number(action.owner_id)<1))fail('Некорректный ответственный');
+  if(action.type==='create_task'&&action.task_type!=null&&(typeof action.task_type!=='string'||action.task_type.length>80))fail('Некорректный тип задачи');
+  if(action.type==='set_field'&&(!['source','tags','amount'].includes(action.field)||!['string','number'].includes(typeof action.value)||String(action.value).length>1000||action.field==='amount'&&(!Number.isSafeInteger(Number(action.value))||Number(action.value)<0)))fail('Поле: источник, теги или неотрицательный бюджет');
+  if(action.type==='create_followup_deal'&&(!Number.isSafeInteger(Number(action.stage_id))||Number(action.stage_id)<1))fail('Выберите этап повторной сделки');
+ }
+ return {name:body.name.trim(),event:body.event,conditions,actions:body.actions,enabled:body.enabled!==false,stage_id:body.stage_id?Number(body.stage_id):null};
+}
+export async function matching(db,rule,deal){
+ for(const item of parse(rule.conditions_json)){
+  const value=item.field.startsWith('field:')?(await db.prepare("SELECT v.value FROM custom_field_values v JOIN custom_fields f ON f.id=v.field_id WHERE f.entity_type='deal' AND v.field_id=? AND v.entity_id=?").get(Number(item.field.slice(6)),deal.id))?.value:deal[item.field];
+  if(item.op==='eq'&&String(value??'')!==String(item.value)||item.op==='contains'&&!String(value??'').toLocaleLowerCase('ru').includes(String(item.value).toLocaleLowerCase('ru'))||item.op==='gte'&&!(Number(value)>=Number(item.value))||item.op==='lte'&&!(Number(value)<=Number(item.value)))return false;
+ }return true;
+}
+export async function enqueueAutomation(db,dealId,event,eventKey){
+ if(!automationEnabled())return 0;
+ const deal=await db.prepare('SELECT d.*,s.pipeline_id FROM deals d JOIN stages s ON s.id=d.stage_id WHERE d.id=? AND d.deleted_at IS NULL').get(dealId);if(!deal)return 0;let count=0;
+ const rules=await db.prepare('SELECT * FROM automation_rules WHERE enabled=1 AND pipeline_id=? AND event=? AND (stage_id IS NULL OR stage_id=?)').all(deal.pipeline_id,event,deal.stage_id);
+ for(const rule of rules){if(!await matching(db,rule,deal))continue;count+=(await db.prepare('INSERT INTO automation_runs(rule_id,rule_version,event_key,deal_id,actions_json,next_attempt_at) VALUES (?,?,?,?,?,?) ON CONFLICT(rule_id,rule_version,event_key) DO NOTHING').run(rule.id,rule.version,eventKey,deal.id,rule.actions_json,Date.now()+2000)).changes}return count;
+}
+export async function enqueueStageAutomation(db,dealId){
+ const change=await db.prepare('SELECT id,from_stage_id FROM deal_stage_changes WHERE deal_id=? ORDER BY id DESC LIMIT 1').get(dealId);
+ if(change)await enqueueAutomation(db,dealId,change.from_stage_id==null?'deal.created':'deal.stage_entered','stage:'+change.id);
+}
+const template=(text,deal)=>String(text).replace(/\{\{(name|id|amount)\}\}/g,(_,key)=>String(deal[key]??''));
+async function execute(db,action,deal){
+ const owner=action.owner_id?Number(action.owner_id):deal.owner_id;
+ if(owner&&!await db.prepare('SELECT id FROM users WHERE id=? AND disabled_at IS NULL').get(owner))throw Error('Ответственный недоступен');
+ if(action.type==='create_task'){
+  // Duration is an instant offset, independent of the machine timezone.
+  const zone=(await db.prepare("SELECT value FROM app_settings WHERE key='time_zone'").get())?.value||'Europe/Moscow';
+  const due=(await db.prepare(`SELECT to_char(timezone('UTC',(((now() AT TIME ZONE ?)::date + ?::integer) + time '23:59') AT TIME ZONE ?),'YYYY-MM-DD"T"HH24:MI:SS"Z"') value`).get(zone,Number(action.days||0),zone)).value;
+  return {task_id:(await db.prepare('INSERT INTO tasks(title,task_type,due_at,deal_id,owner_id) VALUES (?,?,?,?,?)').run(template(action.text,deal),action.task_type||'Связаться',due,deal.id,owner)).lastInsertRowid};
+ }
+ if(action.type==='add_note')return {note_id:(await db.prepare('INSERT INTO notes(deal_id,body) VALUES (?,?)').run(deal.id,template(action.text,deal))).lastInsertRowid};
+ if(action.type==='set_field'){await db.prepare(`UPDATE deals SET ${action.field}=? WHERE id=?`).run(action.field==='amount'?Number(action.value):String(action.value),deal.id);return {field:action.field}}
+ const stage=await db.prepare("SELECT id FROM stages WHERE id=? AND kind='active'").get(Number(action.stage_id));if(!stage)throw Error('Этап повторной сделки недоступен');
+ const created=await db.prepare('INSERT INTO deals(name,stage_id,contact_id,company_id,owner_id,amount,source,tags,description) VALUES (?,?,?,?,?,?,?,?,?)').run(template(action.text,deal),stage.id,deal.contact_id,deal.company_id,owner,deal.amount,deal.source,deal.tags,'Повторная сделка #'+deal.id);
+ await db.prepare('INSERT INTO deal_contacts(deal_id,contact_id) SELECT ?,contact_id FROM deal_contacts WHERE deal_id=? ON CONFLICT DO NOTHING').run(created.lastInsertRowid,deal.id);
+ return {deal_id:created.lastInsertRowid};
+}
+export async function processAutomations(db,{now=Date.now,limit=100}={}){
+ if(!automationEnabled())return 0;let processed=0;
+ for(let i=0;i<limit;i++){
+  let claimed;
+  try{
+   const worked=await db.transaction(async()=>{
+    const job=await db.prepare("SELECT j.*,r.enabled FROM automation_runs j JOIN automation_rules r ON r.id=j.rule_id WHERE j.status='pending' AND j.next_attempt_at<=? AND NOT EXISTS(SELECT 1 FROM deal_distribution_queue q WHERE q.deal_id=j.deal_id) ORDER BY j.id FOR UPDATE OF j SKIP LOCKED LIMIT 1").get(now());if(!job)return false;claimed={id:job.id,index:job.next_action};
+    const deal=await db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(job.deal_id);
+    if(!job.enabled||!deal){await db.prepare("UPDATE automation_runs SET status='cancelled' WHERE id=?").run(job.id);return true}
+    const plan=parse(job.actions_json),results=parse(job.result_json);
+    // Action and checkpoint share a transaction: a crash cannot commit only one of them.
+    const action=plan[job.next_action];
+    if(action.type==='create_followup_deal'&&Number(action.days)>0){const when=Date.parse(job.created_at.replace(' ','T')+'Z')+Number(action.days)*864e5;if(now()<when){await db.prepare('UPDATE automation_runs SET next_attempt_at=? WHERE id=?').run(when,job.id);return true}}
+    const result=await execute(db,plan[job.next_action],deal);results.push(result);
+    const next=job.next_action+1;
+    await db.prepare("UPDATE automation_runs SET next_action=?,status=?,result_json=?,attempts=0,error='' WHERE id=?").run(next,next>=plan.length?'done':'pending',JSON.stringify(results),job.id);
+    await db.prepare('INSERT INTO activity(deal_id,event) VALUES (?,?)').run(deal.id,'Робот #'+job.rule_id+': '+plan[job.next_action].type);
+    return true;
+   })();if(!worked)break;processed++;
+  }catch(error){if(!claimed)throw error;await db.prepare("UPDATE automation_runs SET attempts=attempts+1,status=CASE WHEN attempts>=4 THEN 'error' ELSE 'pending' END,next_attempt_at=?,error=? WHERE id=? AND status='pending' AND next_action=?").run(now()+60000,String(error.message).slice(0,500),claimed.id,claimed.index)}
+ }return processed;
+}
+export function registerAutomations(app,db,{auth,admin,audit}){
+ const view=row=>({...row,enabled:!!row.enabled,conditions:parse(row.conditions_json),actions:parse(row.actions_json)});
+ const route=fn=>async(req,res,next)=>{try{await fn(req,res)}catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error)}};
+ app.post('/api/automation-rules/migrate-legacy',auth,admin,route(async(req,res)=>{
+  const migrated=await db.transaction(async()=>{
+   const rows=await db.prepare('SELECT a.*,s.pipeline_id,s.name FROM stage_automations a JOIN stages s ON s.id=a.stage_id FOR UPDATE OF a').all();
+   for(const row of rows){for(const event of ['deal.created','deal.stage_entered'])await db.prepare('INSERT INTO automation_rules(name,pipeline_id,stage_id,event,actions_json,created_by) VALUES (?,?,?,?,?,?)').run('Задача: '+row.name,row.pipeline_id,row.stage_id,event,JSON.stringify([{type:'create_task',text:row.task_title,days:row.due_days,task_type:'Связаться'}]),req.user.id);await db.prepare('DELETE FROM stage_automations WHERE stage_id=?').run(row.stage_id)}return rows.length;
+  })();await audit(req,'automation.legacy_migrated',{details:'Правил: '+migrated});res.json({migrated});
+ }));
+ app.get('/api/automation-rules',auth,admin,route(async(req,res)=>res.json({enabled:automationEnabled(),rules:(await db.prepare('SELECT * FROM automation_rules ORDER BY id').all()).map(view)})));
+ const save=async(req,res)=>{
+  const rule=validateRule(req.body),pid=Number(req.body.pipeline_id);if(!await db.prepare('SELECT id FROM pipelines WHERE id=?').get(pid))fail('Воронка не найдена');
+  if(rule.stage_id&&!await db.prepare('SELECT id FROM stages WHERE id=? AND pipeline_id=?').get(rule.stage_id,pid))fail('Этап не принадлежит воронке');
+  for(const condition of rule.conditions)if(condition.field.startsWith('field:')&&!await db.prepare("SELECT id FROM custom_fields WHERE id=? AND entity_type='deal'").get(Number(condition.field.slice(6))))fail('Поле условия сделки не найдено');
+  for(const action of rule.actions){if(action.owner_id&&!await db.prepare('SELECT id FROM users WHERE id=? AND disabled_at IS NULL').get(Number(action.owner_id)))fail('Ответственный недоступен');if(action.type==='create_followup_deal'&&!await db.prepare("SELECT id FROM stages WHERE id=? AND kind='active'").get(Number(action.stage_id)))fail('Этап повторной сделки недоступен')}
+  let id=Number(req.params.id);
+  if(id){if(!await db.prepare('SELECT id FROM automation_rules WHERE id=?').get(id))return res.status(404).json({error:'Правило не найдено'});await db.prepare('UPDATE automation_rules SET name=?,pipeline_id=?,stage_id=?,event=?,conditions_json=?,actions_json=?,enabled=?,version=version+1 WHERE id=?').run(rule.name,pid,rule.stage_id,rule.event,JSON.stringify(rule.conditions),JSON.stringify(rule.actions),rule.enabled?1:0,id)}
+  else id=(await db.prepare('INSERT INTO automation_rules(name,pipeline_id,stage_id,event,conditions_json,actions_json,enabled,created_by) VALUES (?,?,?,?,?,?,?,?)').run(rule.name,pid,rule.stage_id,rule.event,JSON.stringify(rule.conditions),JSON.stringify(rule.actions),rule.enabled?1:0,req.user.id)).lastInsertRowid;
+  await audit(req,'automation.saved',{target:'automation:'+id});res.json(view(await db.prepare('SELECT * FROM automation_rules WHERE id=?').get(id)));
+ };
+ app.post('/api/automation-rules',auth,admin,route(save));app.put('/api/automation-rules/:id',auth,admin,route(save));
+ app.post('/api/automation-rules/:id/preview',auth,admin,route(async(req,res)=>{const rule=await db.prepare('SELECT * FROM automation_rules WHERE id=?').get(Number(req.params.id));if(!rule)return res.status(404).json({error:'Правило не найдено'});const deals=await db.prepare('SELECT d.* FROM deals d JOIN stages s ON s.id=d.stage_id WHERE d.deleted_at IS NULL AND s.pipeline_id=? AND (?::bigint IS NULL OR d.stage_id=?) ORDER BY d.id LIMIT 100').all(rule.pipeline_id,rule.stage_id,rule.stage_id);const matched=[];for(const deal of deals)if(await matching(db,rule,deal))matched.push({id:deal.id,name:deal.name});res.json({deals:matched,limit:100})}));
+ app.get('/api/automation-runs',auth,admin,route(async(req,res)=>res.json(await db.prepare('SELECT j.*,r.name rule_name,d.name deal_name FROM automation_runs j JOIN automation_rules r ON r.id=j.rule_id JOIN deals d ON d.id=j.deal_id ORDER BY j.id DESC LIMIT 100').all())));
+ app.post('/api/automation-runs/:id/retry',auth,admin,route(async(req,res)=>{await db.prepare("UPDATE automation_runs SET status='pending',attempts=0,next_attempt_at=0 WHERE id=? AND status='error'").run(Number(req.params.id));await audit(req,'automation.retry',{target:'run:'+req.params.id});res.json({ok:true})}));
+ if(process.env.NODE_ENV!=='test'){let busy=false;const run=async()=>{if(busy)return;busy=true;try{await processAutomations(db)}catch(error){console.error('Роботы:',error.message)}finally{busy=false}};setInterval(run,2000).unref()}
+}

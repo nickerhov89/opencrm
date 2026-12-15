@@ -1,3 +1,4 @@
+import EmailAttachments from './EmailAttachments.jsx';
 import {formatTimestamp,parseTimestamp} from './date-time.js';
 import React, {useEffect, useRef, useState} from 'react';
 import {ArrowLeft, CheckCheck, Mail, MailOpen, Menu, Paperclip, Plus, Reply, ReplyAll, Search, X} from 'lucide-react';
@@ -14,7 +15,7 @@ const person=item=>item?.name?`${item.name} <${item.address}>`:item?.address||''
 const short=item=>item?.name||item?.address||'';
 const size=bytes=>bytes>=1048576?`${(bytes/1048576).toFixed(1)} МБ`:bytes>=1024?`${Math.round(bytes/1024)} КБ`:`${bytes} Б`;
 
-function Letter({item,canSend,onReply,onDeal,onOpen,onUnread,onTrash,onBack}){
+function Letter({item,canSend,onReply,onDeal,onOpen,onUnread,onTrash,onReadThread,onBack}){
   const [reply,setReply]=useState(null);
   const incoming=item.direction==='incoming';
   return <div className="mail-letter">
@@ -27,10 +28,10 @@ function Letter({item,canSend,onReply,onDeal,onOpen,onUnread,onTrash,onBack}){
       <div><span>Сделка</span><b>{item.deal_id?<button className="mail-deal-link" onClick={()=>onDeal(item.deal_id)}>{item.deal_name||`Сделка №${item.deal_id}`}</button>:'не привязано'}</b></div>
     </div>
     <p className="mail-letter-text">{item.text||'(без текста)'}</p>
-    {item.attachments.length>0&&<div className="deal-email-files">{item.attachments.map((file,index)=><span key={index} title={file.content_type}><Paperclip size={12}/> {file.filename} · {size(file.size)}</span>)}</div>}
+    <EmailAttachments emailId={item.id} files={item.attachments}/>
     {canSend&&item.mailbox&&!reply&&<div className="deal-email-actions"><button type="button" onClick={()=>setReply('one')}><Reply size={14}/> Ответить</button><button type="button" onClick={()=>setReply('all')}><ReplyAll size={14}/> Ответить всем</button></div>}
     {reply&&<ReplyForm item={item} all={reply==='all'} onSend={body=>onReply(item.id,body)} onCancel={()=>setReply(null)}/>}
-    {item.thread?.length>0&&<div className="mail-thread"><h3>Переписка · {item.thread.length+1}</h3>{item.thread.map(entry=><button key={entry.id} onClick={()=>onOpen(entry.id)} className={entry.direction}><span>{entry.direction==='incoming'?<Mail size={14}/>:<MailOpen size={14}/>} {short(entry.from)}</span><em>{entry.subject} — {entry.text.replace(/\s+/g,' ').slice(0,140)}</em><small>{listDate(entry.sent_at)}</small></button>)}</div>}
+    {item.thread?.length>0&&<button className="outline-btn" onClick={onReadThread}>Прочитать всю переписку</button>}{item.thread?.length>0&&<div className="mail-thread"><h3>Переписка · {item.thread.length+1}</h3>{item.thread.map(entry=><button key={entry.id} onClick={()=>onOpen(entry.id)} className={entry.direction}><span>{entry.direction==='incoming'?<Mail size={14}/>:<MailOpen size={14}/>} {short(entry.from)}</span><em>{entry.subject} — {entry.text.replace(/\s+/g,' ').slice(0,140)}</em><small>{listDate(entry.sent_at)}</small></button>)}</div>}
   </div>;
 }
 
@@ -69,7 +70,7 @@ export default function MailPage({api,auth,summary,openRequest,onOpenDeal,onSett
         {canSend&&<button className="blue-btn" onClick={()=>setCompose(true)}><Plus size={16}/> НАПИСАТЬ</button>}
       </div>
     </header>
-    {open?<Letter item={open} canSend={canSend&&senders.some(box=>box.id===open.mailbox_id)} onReply={reply} onDeal={onOpenDeal} onOpen={openLetter} onUnread={markUnread} onTrash={trash} onBack={()=>setOpen(null)}/>:
+    {open?<Letter item={open} canSend={canSend&&senders.some(box=>box.id===open.mailbox_id)} onReply={reply} onDeal={onOpenDeal} onOpen={openLetter} onUnread={markUnread} onTrash={trash} onReadThread={async()=>{try{await api('/mail/emails/'+open.id+'/read-thread',{method:'POST'});await openLetter(open.id);await load(0)}catch(error){onError(error)}}} onBack={()=>setOpen(null)}/>:
     <div className="mail-list">
       <div className="mail-row mail-head"><span>От кого</span><span>Сделка, тема и сообщение</span><span>Дата</span></div>
       {items.map(item=><div role="button" tabIndex={0} key={item.id} className={'mail-row'+(item.read?'':' unread')} onClick={()=>openLetter(item.id)} onKeyDown={event=>{if(event.key==='Enter')openLetter(item.id)}}>

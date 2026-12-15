@@ -1,4 +1,4 @@
-import {formatDateTime} from './date-time.js';
+import {formatDateTime,accountCalendarDate} from './date-time.js';
 import React, {useEffect, useState} from 'react';
 import {ChevronLeft, ChevronRight, Download, Play, Settings2} from 'lucide-react';
 import './analytics-reports.css';
@@ -17,7 +17,7 @@ const short = seconds => {
 const when = formatDateTime;
 const monthName = month => new Date(`${month}-15T12:00:00`).toLocaleDateString('ru-RU', {month: 'long', year: 'numeric'});
 const shiftMonth = (month, by) => { const date = new Date(`${month}-15T12:00:00`); date.setMonth(date.getMonth() + by); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`; };
-const thisMonth = () => { const date = new Date(); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`; };
+const thisMonth = () => { const date = accountCalendarDate(new Date()); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`; };
 
 async function load(path, options = {}) {
   const response = await fetch(appPath(path), {...options, headers: {'Content-Type': 'application/json', ...(options.headers || {})}});

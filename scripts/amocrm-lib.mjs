@@ -600,11 +600,11 @@ export function transform(dump, existing = {users: [], maxStageId: 0}) {
     const list = (events.get(dealId) || []).sort((a, b) => a.created_at - b.created_at || String(a.id).localeCompare(String(b.id)));
     const start = statusOf(list[0]?.value_before);
     const startStage = start ? mapStatus(start.pipeline_id, start.id) : deal.stage;
-    if (startStage) rows.deal_stage_changes.push({deal_id: dealId, from_stage_id: null, from_pipeline_id: null, to_stage_id: startStage, to_pipeline_id: start ? start.pipeline_id : deal.pipeline, user_id: uid(deal.created_by), changed_at: toText(deal.created_at) ?? toText(Date.now() / 1000)});
+    if (startStage) rows.deal_stage_changes.push({origin:start?'inferred':'snapshot',external_event_id:'amo:creation:'+dealId,deal_id: dealId, from_stage_id: null, from_pipeline_id: null, to_stage_id: startStage, to_pipeline_id: start ? start.pipeline_id : deal.pipeline, user_id: uid(deal.created_by), changed_at: toText(deal.created_at) ?? toText(Date.now() / 1000)});
     for (const event of list) {
       const before = statusOf(event.value_before), after = statusOf(event.value_after);
       if (!after) { warn('События смены этапа без нового этапа пропущены', event.id); continue; }
-      rows.deal_stage_changes.push({deal_id: dealId, from_stage_id: before ? mapStatus(before.pipeline_id, before.id) : null, from_pipeline_id: before?.pipeline_id ?? null, to_stage_id: mapStatus(after.pipeline_id, after.id) ?? after.id, to_pipeline_id: after.pipeline_id ?? null, user_id: uid(event.created_by), changed_at: toText(event.created_at) ?? toText(Date.now() / 1000)});
+      rows.deal_stage_changes.push({origin:'amo',external_event_id:'amo:'+event.id,deal_id: dealId, from_stage_id: before ? mapStatus(before.pipeline_id, before.id) : null, from_pipeline_id: before?.pipeline_id ?? null, to_stage_id: mapStatus(after.pipeline_id, after.id) ?? after.id, to_pipeline_id: after.pipeline_id ?? null, user_id: uid(event.created_by), changed_at: toText(event.created_at) ?? toText(Date.now() / 1000)});
     }
   }
 

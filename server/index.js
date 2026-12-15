@@ -1,3 +1,9 @@
+import {accountRange} from './time-range.js';
+import {registerMerge} from './entity-merge.js';
+import {registerDataQuality} from './data-quality.js';
+import sharp from 'sharp';
+import {registerCohort} from './cohort.js';
+import {enqueueStageAutomation,registerAutomations} from './automations.js';
 import express from 'express';
 import { randomBytes, createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync, unlinkSync } from 'node:fs';
@@ -90,7 +96,7 @@ const allowed=(req,entity,action)=>req.access.policy?.[entity]?.actions?.[action
 const requirePermission=(entity,action)=>(req,res,next)=>allowed(req,entity,action)?next():fail(res,403,'Нет прав на это действие');
 const auth = async (req,res,next) => {
   const token = cookies(req).opencrm_session;
-  const row = token && await db.prepare(`SELECT u.id,u.name,u.email,u.role,u.deal_access,u.task_access,u.contact_access,u.company_access,u.group_id,u.permissions_json,u.totp_secret,u.theme,u.phone,u.profile_note,u.email_signature,u.access_role_id,r.name access_role_name,r.policy_json access_role_policy,r.version access_role_version FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN access_roles r ON r.id=u.access_role_id WHERE s.token_hash=? AND s.expires_at>? AND u.disabled_at IS NULL`).get(tokenHash(token),Date.now());
+  const row = token && await db.prepare(`SELECT u.id,u.name,u.email,u.role,u.deal_access,u.task_access,u.contact_access,u.company_access,u.group_id,u.permissions_json,u.totp_secret,u.theme,u.phone,u.profile_note,u.email_signature,u.avatar_key,u.notification_preferences,u.access_role_id,r.name access_role_name,r.policy_json access_role_policy,r.version access_role_version FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN access_roles r ON r.id=u.access_role_id WHERE s.token_hash=? AND s.expires_at>? AND u.disabled_at IS NULL`).get(tokenHash(token),Date.now());
   if (!row) return fail(res,401,'Нужен вход в систему');
   const {permissions_json,totp_secret,access_role_policy,...user}=row;
   const policy=policyForUser({...user,permissions_json,access_role_policy});
@@ -199,7 +205,7 @@ const logDealChanges=async (id,userId,old,saved)=>{
   }
 };
 const parseTags=input=>{const unique=new Map();for(const raw of input.split(',')){const tag=raw.trim(),key=tag.toLocaleLowerCase('ru');if(tag&&!unique.has(key))unique.set(key,tag)}return [...unique.values()]};
-const runStageAutomation=async (dealId,stageId,ownerId,userId)=>{const rule=await db.prepare('SELECT task_title,due_days FROM stage_automations WHERE stage_id=?').get(stageId);if(!rule)return;const dueDate=new Date();dueDate.setDate(dueDate.getDate()+rule.due_days);dueDate.setHours(23,59,0,0);await db.prepare('INSERT INTO tasks (title,task_type,due_at,deal_id,owner_id) VALUES (?,\'Связаться\',?,?,?)').run(rule.task_title,dueDate.toISOString(),dealId,ownerId||userId);await event(dealId,userId,`Автоматически создана задача «${rule.task_title}»`)};
+const runStageAutomation=async (dealId,stageId,ownerId,userId)=>{await enqueueStageAutomation(db,dealId);const rule=await db.prepare('SELECT task_title,due_days FROM stage_automations WHERE stage_id=?').get(stageId);if(!rule)return;const dueDate=new Date();dueDate.setDate(dueDate.getDate()+rule.due_days);dueDate.setHours(23,59,0,0);await db.prepare('INSERT INTO tasks (title,task_type,due_at,deal_id,owner_id) VALUES (?,\'Связаться\',?,?,?)').run(rule.task_title,dueDate.toISOString(),dealId,ownerId||userId);await event(dealId,userId,`Автоматически создана задача «${rule.task_title}»`)};
 const customTables={deal:'deals',contact:'contacts',company:'companies'};
 const fieldOptions=input=>{if(!Array.isArray(input)||input.length<1||input.length>50)return null;const options=input.map(item=>typeof item==='string'?item.trim():'');if(options.some(item=>!item||item.length>120)||new Set(options.map(item=>item.toLocaleLowerCase('ru-RU'))).size!==options.length)return null;return options};
 const storedOptions=field=>{try{return JSON.parse(field.options_json||'[]')}catch{return []}};
@@ -218,7 +224,7 @@ const dealContactsFor=async (req,id)=>{
 };
 
 app.get('/api/status', async (_req,res) => res.json({ setup: (await db.prepare('SELECT COUNT(*) n FROM users').get()).n === 0 }));
-const publicUser=u=>({id:u.id,name:u.name,email:u.email,role:u.role,theme:u.theme||'auto',phone:u.phone||'',profile_note:u.profile_note||'',email_signature:u.email_signature||'',deal_access:u.deal_access,task_access:u.task_access,contact_access:u.contact_access,company_access:u.company_access,group_id:u.group_id,access_role_id:u.access_role_id??null,access_role_name:u.access_role_name||'',access_role_version:u.access_role_version??null,totp_enabled:!!u.totp_secret,permissions:normalizePermissions(parsePermissions(u.permissions_json)),access:policyForUser(u)});
+const publicUser=u=>({id:u.id,name:u.name,email:u.email,role:u.role,theme:u.theme||'auto',avatar_key:u.avatar_key||'',notification_preferences:u.notification_preferences||'{}',phone:u.phone||'',profile_note:u.profile_note||'',email_signature:u.email_signature||'',deal_access:u.deal_access,task_access:u.task_access,contact_access:u.contact_access,company_access:u.company_access,group_id:u.group_id,access_role_id:u.access_role_id??null,access_role_name:u.access_role_name||'',access_role_version:u.access_role_version??null,totp_enabled:!!u.totp_secret,permissions:normalizePermissions(parsePermissions(u.permissions_json)),access:policyForUser(u)});
 const activeAdminCount=async ()=>(await db.prepare("SELECT COUNT(*) n FROM users WHERE role='admin' AND disabled_at IS NULL").get()).n;
 app.post('/api/setup',async (req,res) => { if ((await db.prepare('SELECT COUNT(*) n FROM users').get()).n) return fail(res,409,'Аккаунт уже создан'); const {name,email,password}=req.body; if (!required(name,120)||!required(email,254)||!email.includes('@')||!validNewPassword(password)) return fail(res,400,'Укажите имя, email и пароль от 10 символов'); const result=await db.prepare('INSERT INTO users (name,email,password_hash,role,password_changed_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)').run(name.trim(),email.trim().toLowerCase(),await hashPassword(password),'admin'); await setSession(res,result.lastInsertRowid,req); await audit(req,'auth.setup',{userId:result.lastInsertRowid,actor:email.trim().toLowerCase(),target:`user:${result.lastInsertRowid}`}); res.json(publicUser(await db.prepare('SELECT * FROM users WHERE id=?').get(result.lastInsertRowid))); });
 app.post('/api/login',async (req,res) => {
@@ -239,6 +245,27 @@ app.post('/api/login',async (req,res) => {
 });
 app.post('/api/logout',auth,async (req,res) => { await db.prepare('DELETE FROM sessions WHERE token_hash=?').run(tokenHash(req.sessionToken)); await audit(req,'auth.logout'); clearSessionCookie(res); res.json({ok:true}); });
 app.get('/api/me',auth,(req,res) => res.json({...req.user,access:req.accessPolicy}));
+app.put('/api/me/avatar',auth,async(req,res)=>{
+  const content=req.body.content;if(typeof content!=='string'||content.length>750000||!/^[A-Za-z0-9+/]+={0,2}$/.test(content))return fail(res,400,'Изображение до 512 КБ');
+  let bytes;try{const input=Buffer.from(content,'base64');if(input.length>512*1024||input.toString('base64')!==content)return fail(res,400,'Фото до 512 КБ');const image=sharp(input,{limitInputPixels:10000000});const metadata=await image.metadata();if(!['png','jpeg','webp'].includes(metadata.format))return fail(res,400,'Фото: PNG, JPEG или WebP');bytes=await image.rotate().resize(128,128,{fit:'cover'}).webp().toBuffer()}catch{return fail(res,400,'Не удалось прочитать изображение')}
+  const key='avatar-'+randomBytes(24).toString('hex');writeFileSync(resolve(uploadDir,key),bytes,{flag:'wx',mode:0o600});
+  try{await db.prepare('UPDATE users SET avatar_key=? WHERE id=?').run(key,req.user.id)}catch(error){unlinkSync(resolve(uploadDir,key));throw error}
+  if(/^avatar-[a-f0-9]{48}$/.test(req.user.avatar_key)){try{unlinkSync(resolve(uploadDir,req.user.avatar_key))}catch{}}
+  await audit(req,'profile.avatar_updated');res.json({avatar_key:key});
+});
+app.get('/api/me/avatar',auth,async(req,res)=>{if(!/^avatar-[a-f0-9]{48}$/.test(req.user.avatar_key))return fail(res,404,'Фото не установлено');res.type('image/webp').sendFile(resolve(uploadDir,req.user.avatar_key))});
+app.put('/api/me/notification-preferences',auth,async(req,res)=>{
+  const body=req.body,types=['task_due','task_overdue','email','chat','lead'];
+  if(!body||types.some(key=>typeof body[key]!=='boolean')||!/^([01]\d|2[0-3]):[0-5]\d$/.test(body.quiet_from)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(body.quiet_to))return fail(res,400,'Проверьте типы уведомлений и время');
+  const saved=Object.fromEntries([...types.map(key=>[key,body[key]]),['quiet_from',body.quiet_from],['quiet_to',body.quiet_to]]);
+  await db.prepare('UPDATE users SET notification_preferences=? WHERE id=?').run(JSON.stringify(saved),req.user.id);res.json({notification_preferences:JSON.stringify(saved)});
+});
+app.get('/api/pipelines/:id/view-preferences',auth,async(req,res)=>res.json(await db.prepare('SELECT sort_key,direction,density,task_visibility FROM deal_view_preferences WHERE user_id=? AND pipeline_id=?').get(req.user.id,int(req.params.id))||{sort_key:'updated',direction:'desc',density:'comfortable',task_visibility:'all'}));
+app.put('/api/pipelines/:id/view-preferences',auth,async(req,res)=>{
+  const pid=int(req.params.id),{sort_key,direction,density,task_visibility}=req.body;
+  if(!['updated','created','amount','name'].includes(sort_key)||!['asc','desc'].includes(direction)||!['compact','comfortable'].includes(density)||!['all','urgent','none'].includes(task_visibility)||!await idExists('pipelines',pid))return fail(res,400,'Проверьте параметры вида');
+  await db.prepare('INSERT INTO deal_view_preferences(user_id,pipeline_id,sort_key,direction,density,task_visibility) VALUES (?,?,?,?,?,?) ON CONFLICT(user_id,pipeline_id) DO UPDATE SET sort_key=excluded.sort_key,direction=excluded.direction,density=excluded.density,task_visibility=excluded.task_visibility').run(req.user.id,pid,sort_key,direction,density,task_visibility);res.json({sort_key,direction,density,task_visibility});
+});
 app.patch('/api/me/profile',auth,async(req,res)=>{
   const {name,phone='',profile_note='',email_signature=''}=req.body;
   if(!required(name,120)||typeof phone!=='string'||phone.length>80||typeof profile_note!=='string'||profile_note.length>2000||typeof email_signature!=='string'||email_signature.length>5000)return fail(res,400,'Проверьте имя, телефон, примечание и подпись');
@@ -813,7 +840,10 @@ for(const table of ['contacts','companies']){
     res.json({ok:true});
   });
   app.post(`/api/${table}/:id/restore`,auth,requirePermission(entity,'create'),async (req,res)=>{
-    const id=int(req.params.id),scope=req.access.sql(entity,'read','e'),result=await db.prepare(`UPDATE ${table} AS e SET deleted_at=NULL WHERE e.id=? AND e.deleted_at IS NOT NULL AND (${scope.sql})`).run(id,...scope.params);
+    const id=int(req.params.id),scope=req.access.sql(entity,'read','e');
+    const record=await db.prepare(`SELECT merged_into_id FROM ${table} e WHERE e.id=? AND e.deleted_at IS NOT NULL AND (${scope.sql})`).get(id,...scope.params);
+    if(record?.merged_into_id)return fail(res,409,'Запись объединена с другой и не восстанавливается отдельно');
+    const result=await db.prepare(`UPDATE ${table} AS e SET deleted_at=NULL WHERE e.id=? AND e.deleted_at IS NOT NULL AND (${scope.sql})`).run(id,...scope.params);
     if(!result.changes)return fail(res,404,'Запись не найдена в корзине');
     await entityEvent(entity,id,req.user.id,'Запись восстановлена из корзины');
     res.json({ok:true});
@@ -948,22 +978,30 @@ const dealSelect=(req)=>{
 app.get('/api/dashboard',auth,async (req,res)=>{
   const from=value(req.query.from,10),to=value(req.query.to,10),scope=value(req.query.scope,10),q=value(req.query.q,120);
   if(!/^\d{4}-\d{2}-\d{2}$/.test(from)||!/^\d{4}-\d{2}-\d{2}$/.test(to)||from>=to||!['all','mine'].includes(scope))return fail(res,400,'Проверьте период рабочего стола');
+  const bounds=await accountRange(db,from,to);
   const dealRead=req.access.sqlText('deal','read','d');
   const dealWhere=`d.deleted_at IS NULL AND (${dealRead})${scope==='mine'?` AND d.owner_id=${req.user.id}`:''}`;
   const taskWhere=`t.deleted_at IS NULL AND (${req.access.sqlText('task','read','t')}) AND (t.deal_id IS NULL OR (d.id IS NOT NULL AND d.deleted_at IS NULL AND (${dealRead}))) AND (t.contact_id IS NULL OR (c.id IS NOT NULL AND c.deleted_at IS NULL AND (${req.access.sqlText('contact','read','c')}))) AND (t.company_id IS NULL OR (co.id IS NOT NULL AND co.deleted_at IS NULL AND (${req.access.sqlText('company','read','co')})))${scope==='mine'?` AND t.owner_id=${req.user.id}`:''}`;
   const taskFrom=`FROM tasks t LEFT JOIN deals d ON d.id=t.deal_id LEFT JOIN contacts c ON c.id=t.contact_id LEFT JOIN companies co ON co.id=t.company_id`;
   const taskCount=async (condition,params=[])=>(await db.prepare(`SELECT COUNT(*) n ${taskFrom} WHERE ${taskWhere} AND ${condition}`).get(...params)).n;
   const overdue=await taskCount("t.completed_at IS NULL AND t.due_at IS NOT NULL AND julianday(t.due_at)<julianday('now')");
-  const completed=await taskCount('t.completed_at IS NOT NULL AND date(t.completed_at)>=? AND date(t.completed_at)<?',[from,to]);
-  const todo=await taskCount('t.completed_at IS NULL AND t.due_at IS NOT NULL AND date(t.due_at)>=? AND date(t.due_at)<?',[from,to]);
+  const completed=await taskCount('t.completed_at IS NOT NULL AND sqlite_ts(t.completed_at)>=?::timestamp AND sqlite_ts(t.completed_at)<?::timestamp',bounds);
+  const todo=await taskCount('t.completed_at IS NULL AND t.due_at IS NOT NULL AND sqlite_ts(t.due_at)>=?::timestamp AND sqlite_ts(t.due_at)<?::timestamp',bounds);
   const without=await db.prepare(`SELECT COUNT(*) n,COALESCE(SUM(d.amount),0) amount FROM deals d JOIN stages s ON s.id=d.stage_id WHERE ${dealWhere} AND s.kind='active' AND NOT EXISTS(SELECT 1 FROM tasks t WHERE t.deal_id=d.id AND t.deleted_at IS NULL AND t.completed_at IS NULL${scope==='mine'?` AND t.owner_id=${req.user.id}`:''})`).get();
-  const sources=await db.prepare(`SELECT COALESCE(NULLIF(TRIM(d.source),''),'Без источника') name,COUNT(*) count FROM deals d WHERE ${dealWhere} AND date(d.created_at)>=? AND date(d.created_at)<? GROUP BY 1 ORDER BY 2 DESC,1 LIMIT 6`).all(from,to);
-  const periodDealCount=(await db.prepare(`SELECT COUNT(*) n FROM deals d WHERE ${dealWhere} AND date(d.created_at)>=? AND date(d.created_at)<?`).get(from,to)).n;
+  const sources=await db.prepare(`SELECT COALESCE(NULLIF(TRIM(d.source),''),'Без источника') name,COUNT(*) count FROM deals d WHERE ${dealWhere} AND sqlite_ts(d.created_at)>=?::timestamp AND sqlite_ts(d.created_at)<?::timestamp GROUP BY 1 ORDER BY 2 DESC,1 LIMIT 6`).all(...bounds);
+  const periodDealCount=(await db.prepare(`SELECT COUNT(*) n FROM deals d WHERE ${dealWhere} AND sqlite_ts(d.created_at)>=?::timestamp AND sqlite_ts(d.created_at)<?::timestamp`).get(...bounds)).n;
   const managerRows=await db.prepare(`SELECT d.owner_id id,COALESCE(u.name,'Другие') name,COUNT(*) count,COALESCE(SUM(d.amount),0) amount FROM deals d JOIN stages s ON s.id=d.stage_id LEFT JOIN users u ON u.id=d.owner_id WHERE ${dealWhere} AND s.kind='active' GROUP BY d.owner_id,u.name ORDER BY 4 DESC`).all();
   const pattern=`%${q}%`;
   const recent=await db.prepare(`SELECT d.id,d.name,d.amount,d.source,d.created_at,s.name stage_name,u.name owner_name,c.name contact_name,co.name company_name FROM deals d JOIN stages s ON s.id=d.stage_id LEFT JOIN users u ON u.id=d.owner_id LEFT JOIN contacts c ON c.id=d.contact_id AND c.deleted_at IS NULL AND (${req.access.sqlText('contact','read','c')}) LEFT JOIN companies co ON co.id=d.company_id AND co.deleted_at IS NULL AND (${req.access.sqlText('company','read','co')}) WHERE ${dealWhere} AND (d.name LIKE ? OR d.source LIKE ? OR c.name LIKE ? OR co.name LIKE ?) ORDER BY d.created_at DESC,d.id DESC LIMIT 6`).all(pattern,pattern,pattern,pattern);
   const events=await db.prepare(`SELECT t.id,t.title,t.due_at,d.name deal_name,c.name contact_name,co.name company_name ${taskFrom} WHERE ${taskWhere} AND t.completed_at IS NULL ORDER BY t.due_at IS NULL,t.due_at,t.id DESC LIMIT 12`).all();
-  res.json({overdue,completed,todo,without,sources,periodDealCount,managerRows,recent,events});
+  const zone=(await accountSettings()).time_zone,month=(await db.prepare("SELECT to_char(now() AT TIME ZONE ?, 'YYYY-MM') AS month_key,to_char(now() AT TIME ZONE ?, 'DD') AS day_number").get(zone,zone));
+  const personal=scope==='mine'||req.access.scope('deal','read')!=='all'||req.access.stages().length>0;
+  const goal=(await db.prepare('SELECT COALESCE(SUM(amount),0) amount,COALESCE(SUM(deals),0) deals FROM sales_goals WHERE month=? AND (?=0 OR user_id=?)').get(month.month_key,personal?1:0,req.user.id));
+  const won=(await db.prepare(`SELECT COALESCE(SUM(d.amount),0) amount,COUNT(*) deals FROM deals d JOIN stages s ON s.id=d.stage_id WHERE d.deleted_at IS NULL AND s.kind='won' AND (${dealRead}) AND (?=0 OR d.owner_id=?) AND to_char(sqlite_ts(d.closed_at) AT TIME ZONE 'UTC' AT TIME ZONE ?,'YYYY-MM')=?`).get(personal?1:0,req.user.id,zone,month.month_key));
+  const [year,number]=month.month_key.split('-').map(Number),days=new Date(Date.UTC(year,number,0)).getUTCDate();
+  const sales_goal={month:month.month_key,personal,goal_amount:Number(goal.amount),goal_deals:Number(goal.deals),won_amount:Number(won.amount),won_deals:Number(won.deals),forecast:Math.round(Number(won.amount)/Number(month.day_number)*days)};
+  const latest_files=req.access.policy.files.read?await db.prepare(`SELECT a.id,a.filename,a.created_at,d.id deal_id,d.name deal_name FROM attachments a JOIN deals d ON a.entity_type='deal' AND d.id=a.entity_id WHERE d.deleted_at IS NULL AND (${dealRead}) ORDER BY a.created_at DESC,a.id DESC LIMIT 6`).all():[];
+  res.json({overdue,completed,todo,without,sources,periodDealCount,managerRows,recent,events,sales_goal,latest_files});
 });
 app.get('/api/deals',auth,async (req,res) => {
   const pid=int(req.query.pipeline_id), q=value(req.query.q,120), owner=int(req.query.owner_id);
@@ -1091,21 +1129,24 @@ app.get('/api/stats',auth,async (req,res) => {
 // The line above the board, as in amoCRM: open tasks of the pipeline's working deals due today and
 // overdue, working deals without an open task, deals created today and yesterday (Moscow days), and
 // the month's won budget against the employees' goals.
-const moscowDay=(shift=0)=>{const now=new Date(Date.now()+3*3600e3);const start=Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate()+shift)-3*3600e3;return new Date(start).toISOString().slice(0,19).replace('T',' ')};
 async function boardSummary(req,pid){
-  const me=req.user.id,today=moscowDay(0),tomorrow=moscowDay(1),yesterday=moscowDay(-1);
+  const zone=(await accountSettings()).time_zone;
+  const calendar=(await db.prepare("SELECT (now() AT TIME ZONE ?)::date::text today,((now() AT TIME ZONE ?)::date-1)::text yesterday").get(zone,zone));
+  const [today,tomorrow]=await accountRange(db,calendar.today,calendar.today,{inclusiveEnd:true}),[yesterday]=await accountRange(db,calendar.yesterday,calendar.today);
+  const me=req.user.id;
   const dealRead=req.access.sqlText('deal','read','d');
   const taskVisible=`(${req.access.sqlText('task','read','t')}) AND (t.deal_id IS NULL OR (d.id IS NOT NULL AND d.deleted_at IS NULL AND (${dealRead}))) AND (t.contact_id IS NULL OR (c.id IS NOT NULL AND c.deleted_at IS NULL AND (${req.access.sqlText('contact','read','c')}))) AND (t.company_id IS NULL OR (co.id IS NOT NULL AND co.deleted_at IS NULL AND (${req.access.sqlText('company','read','co')})))`;
   const live=`FROM deals d JOIN stages s ON s.id=d.stage_id WHERE d.deleted_at IS NULL AND (${dealRead}) AND s.pipeline_id=?`;
   const open=`FROM tasks t JOIN deals d ON d.id=t.deal_id JOIN stages s ON s.id=d.stage_id LEFT JOIN contacts c ON c.id=t.contact_id LEFT JOIN companies co ON co.id=t.company_id WHERE t.deleted_at IS NULL AND t.completed_at IS NULL AND d.deleted_at IS NULL AND ${taskVisible} AND s.kind='active' AND s.pipeline_id=?`;
   const count=async(sql,...args)=>Number((await db.prepare(sql).get(pid,...args)).n)||0;
-  const month=moscowDay(0).slice(0,7),[y,m]=month.split('-').map(Number),next=m===12?`${y+1}-01`:`${y}-${String(m+1).padStart(2,'0')}`;
+  const month=calendar.today.slice(0,7),[y,m]=month.split('-').map(Number),next=m===12?`${y+1}-01`:`${y}-${String(m+1).padStart(2,'0')}`;
   const dealScope=req.access.scope('deal','read');
   let goal=0;
   if(dealScope==='all')goal=Number((await db.prepare('SELECT COALESCE(SUM(amount),0) n FROM sales_goals WHERE month=?').get(month)).n)||0;
   else if(dealScope==='own')goal=Number((await db.prepare('SELECT COALESCE(SUM(amount),0) n FROM sales_goals WHERE month=? AND user_id=?').get(month,me)).n)||0;
   else if(dealScope==='group'&&req.user.group_id!=null)goal=Number((await db.prepare('SELECT COALESCE(SUM(g.amount),0) n FROM sales_goals g JOIN users u ON u.id=g.user_id WHERE g.month=? AND u.group_id=?').get(month,req.user.group_id)).n)||0;
-  const won=goal?Number((await db.prepare(`SELECT COALESCE(SUM(d.amount),0) n ${live} AND s.kind='won' AND d.closed_at>=? AND d.closed_at<?`).get(pid,`${month}-01`,`${next}-01`)).n)||0:0;
+  const monthBounds=await accountRange(db,`${month}-01`,`${next}-01`);
+  const won=goal?Number((await db.prepare(`SELECT COALESCE(SUM(d.amount),0) n ${live} AND s.kind='won' AND sqlite_ts(d.closed_at)>=?::timestamp AND sqlite_ts(d.closed_at)<?::timestamp`).get(pid,...monthBounds)).n)||0:0;
   return {
     tasks_today:await count(`SELECT COUNT(*) n ${open} AND datetime(t.due_at)>=? AND datetime(t.due_at)<?`,today,tomorrow),
     without_tasks:await count(`SELECT COUNT(*) n ${live} AND s.kind='active' AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.deal_id=d.id AND t.deleted_at IS NULL AND t.completed_at IS NULL)`),
@@ -1119,7 +1160,7 @@ app.get('/api/analytics',auth,async (req,res) => {
   if(req.access.scope('deal','read')!=='all'||req.access.scope('task','read')!=='all'||req.access.stages().length)return fail(res,403,'Аналитика доступна только при полном доступе к сделкам и задачам');
   const pid=int(req.query.pipeline_id),from=req.query.from,to=req.query.to;
   if(!await idExists('pipelines',pid)||typeof from!=='string'||typeof to!=='string'||!/^(\d{4})-(\d{2})-(\d{2})$/.test(from)||!/^(\d{4})-(\d{2})-(\d{2})$/.test(to)||!Number.isFinite(Date.parse(from))||!Number.isFinite(Date.parse(to))||from>to||Date.parse(to)-Date.parse(from)>366*864e5)return fail(res,400,'Проверьте период аналитики');
-  const range=[from,to];
+  const range=[from,to],bounds=await accountRange(db,from,to,{inclusiveEnd:true});
   const stageRows=await db.prepare('SELECT s.id,s.name,s.color,s.kind,s.sort_order,COUNT(d.id) count,COALESCE(SUM(d.amount),0) amount FROM stages s LEFT JOIN deals d ON d.stage_id=s.id AND d.deleted_at IS NULL WHERE s.pipeline_id=? GROUP BY s.id ORDER BY s.sort_order,s.id').all(pid);
   const zone=(await accountSettings()).time_zone;
   const movement=await db.prepare(`WITH timeline AS (
@@ -1130,17 +1171,17 @@ app.get('/api/analytics',auth,async (req,res) => {
     (SELECT COUNT(DISTINCT c.deal_id) FROM timeline c JOIN stages dest ON dest.id=c.to_stage_id WHERE c.from_stage_id=s.id AND dest.pipeline_id=s.pipeline_id AND (dest.kind='won' OR dest.kind='active' AND dest.sort_order>s.sort_order) AND (c.changed_at::timestamp AT TIME ZONE 'UTC' AT TIME ZONE ?)::date BETWEEN ?::date AND ?::date) advanced,
     (SELECT AVG(GREATEST(0,EXTRACT(EPOCH FROM (c.exited_at::timestamp-c.changed_at::timestamp))/86400)) FROM timeline c WHERE c.to_stage_id=s.id AND c.exited_at IS NOT NULL AND (c.exited_at::timestamp AT TIME ZONE 'UTC' AT TIME ZONE ?)::date BETWEEN ?::date AND ?::date) average_days
     FROM stages s WHERE s.pipeline_id=? ORDER BY s.sort_order,s.id`).all(zone,...range,zone,...range,zone,...range,zone,...range,pid);
-  const created=await db.prepare('SELECT substr(d.created_at,1,10) AS day,COUNT(*) count,COALESCE(SUM(d.amount),0) amount FROM deals d JOIN stages s ON s.id=d.stage_id WHERE d.deleted_at IS NULL AND s.pipeline_id=? AND substr(d.created_at,1,10) BETWEEN ? AND ? GROUP BY day ORDER BY day').all(pid,...range);
-  const newDeals=await db.prepare('SELECT COUNT(*) count,COALESCE(SUM(d.amount),0) amount FROM deals d JOIN stages s ON s.id=d.stage_id WHERE d.deleted_at IS NULL AND s.pipeline_id=? AND substr(d.created_at,1,10) BETWEEN ? AND ?').get(pid,...range);
+  const created=await db.prepare(`SELECT to_char(sqlite_ts(d.created_at) AT TIME ZONE 'UTC' AT TIME ZONE ?,'YYYY-MM-DD') AS day,COUNT(*) count,COALESCE(SUM(d.amount),0) amount FROM deals d JOIN stages s ON s.id=d.stage_id WHERE d.deleted_at IS NULL AND s.pipeline_id=? AND sqlite_ts(d.created_at)>=?::timestamp AND sqlite_ts(d.created_at)<?::timestamp GROUP BY day ORDER BY day`).all(zone,pid,...bounds);
+  const newDeals=await db.prepare('SELECT COUNT(*) count,COALESCE(SUM(d.amount),0) amount FROM deals d JOIN stages s ON s.id=d.stage_id WHERE d.deleted_at IS NULL AND s.pipeline_id=? AND sqlite_ts(d.created_at)>=?::timestamp AND sqlite_ts(d.created_at)<?::timestamp').get(pid,...bounds);
   const people=await db.prepare(`SELECT u.id,u.name,
     (SELECT COUNT(*) FROM deals d JOIN stages s ON s.id=d.stage_id WHERE d.deleted_at IS NULL AND d.owner_id=u.id AND s.pipeline_id=? AND s.kind='active') active_deals,
-    (SELECT COUNT(*) FROM notes n JOIN deals d ON d.id=n.deal_id JOIN stages s ON s.id=d.stage_id WHERE d.deleted_at IS NULL AND n.user_id=u.id AND s.pipeline_id=? AND substr(n.created_at,1,10) BETWEEN ? AND ?) notes_added,
+    (SELECT COUNT(*) FROM notes n JOIN deals d ON d.id=n.deal_id JOIN stages s ON s.id=d.stage_id WHERE d.deleted_at IS NULL AND n.user_id=u.id AND s.pipeline_id=? AND sqlite_ts(n.created_at)>=?::timestamp AND sqlite_ts(n.created_at)<?::timestamp) notes_added,
     (SELECT COUNT(*) FROM tasks t JOIN deals d ON d.id=t.deal_id JOIN stages s ON s.id=d.stage_id WHERE d.deleted_at IS NULL AND t.deleted_at IS NULL AND t.owner_id=u.id AND t.completed_at IS NULL AND s.pipeline_id=?) open_tasks,
     (SELECT COALESCE(SUM(d.amount),0) FROM deals d JOIN stages s ON s.id=d.stage_id WHERE d.deleted_at IS NULL AND d.owner_id=u.id AND s.pipeline_id=? AND s.kind='won') won_amount
-    FROM users u ORDER BY u.name`).all(pid,pid,...range,pid,pid);
-  const events=await db.prepare('SELECT a.id,a.event,a.created_at,a.deal_id,d.name deal_name,u.name author FROM activity a JOIN deals d ON d.id=a.deal_id JOIN stages s ON s.id=d.stage_id LEFT JOIN users u ON u.id=a.user_id WHERE d.deleted_at IS NULL AND s.pipeline_id=? AND substr(a.created_at,1,10) BETWEEN ? AND ? ORDER BY a.id DESC LIMIT 100').all(pid,...range);
+    FROM users u ORDER BY u.name`).all(pid,pid,...bounds,pid,pid);
+  const events=await db.prepare('SELECT a.id,a.event,a.created_at,a.deal_id,d.name deal_name,u.name author FROM activity a JOIN deals d ON d.id=a.deal_id JOIN stages s ON s.id=d.stage_id LEFT JOIN users u ON u.id=a.user_id WHERE d.deleted_at IS NULL AND s.pipeline_id=? AND sqlite_ts(a.created_at)>=?::timestamp AND sqlite_ts(a.created_at)<?::timestamp ORDER BY a.id DESC LIMIT 100').all(pid,...bounds);
   const sources=await db.prepare("SELECT COALESCE(NULLIF(trim(d.source),''),'Без источника') name,COUNT(*) count FROM deals d JOIN stages s ON s.id=d.stage_id WHERE d.deleted_at IS NULL AND s.pipeline_id=? GROUP BY 1 ORDER BY count DESC,name LIMIT 10").all(pid);
-  const contacts=(await db.prepare('SELECT COUNT(*) n FROM contacts WHERE deleted_at IS NULL AND substr(created_at,1,10) BETWEEN ? AND ?').get(...range)).n;
+  const contacts=(await db.prepare('SELECT COUNT(*) n FROM contacts WHERE deleted_at IS NULL AND sqlite_ts(created_at)>=?::timestamp AND sqlite_ts(created_at)<?::timestamp').get(...bounds)).n;
   res.json({from,to,stages:stageRows,movement,created,new_deals:newDeals,people,events,sources,new_contacts:contacts});
 });
 app.get('/api/export/deals.csv',auth,requirePermission('deal','export'),async (req,res) => { const view=dealSelect(req),scope=req.access.sql('deal','read','d'); const rows=await db.prepare(`${view.sql} WHERE d.deleted_at IS NULL AND (${scope.sql}) ORDER BY d.id`).all(...view.params,...scope.params); const fields=['id','name','stage_name','loss_reason','amount','company_name','contact_name','owner_name','source','tags','description']; await audit(req,'export.deals',{details:`Строк: ${rows.length}`});res.type('text/csv; charset=utf-8').set('Content-Disposition','attachment; filename="deals.csv"').send('\uFEFF'+[fields.join(','),...rows.map(r=>fields.map(f=>quoteCsvCell(r[f])).join(','))].join('\r\n')); });
@@ -1236,7 +1277,11 @@ function registerPurge(){
     const files=(await db.prepare('SELECT stored_name FROM attachments WHERE entity_type=? AND entity_id=?').all(type,id)).map(row=>row.stored_name);
     await db.prepare('DELETE FROM attachments WHERE entity_type=? AND entity_id=?').run(type,id);
     await db.prepare('DELETE FROM custom_field_values WHERE entity_id=? AND field_id IN (SELECT id FROM custom_fields WHERE entity_type=?)').run(id,type);
-    if(type!=='deal'){await db.prepare('DELETE FROM entity_notes WHERE entity_type=? AND entity_id=?').run(type,id);await db.prepare('DELETE FROM entity_activity WHERE entity_type=? AND entity_id=?').run(type,id)}
+    if(type!=='deal'){
+      const table=type==='contact'?'contacts':'companies';
+      await db.prepare(`DELETE FROM entity_merge_log WHERE entity_type=? AND (source_id IN (SELECT id FROM ${table} WHERE id=? OR merged_into_id=?) OR target_id IN (SELECT id FROM ${table} WHERE id=? OR merged_into_id=?))`).run(type,id,id,id,id);
+      await db.prepare('DELETE FROM entity_notes WHERE entity_type=? AND entity_id=?').run(type,id);await db.prepare('DELETE FROM entity_activity WHERE entity_type=? AND entity_id=?').run(type,id);
+    }
     return files;
   };
   const kinds={
@@ -1274,6 +1319,10 @@ registerNotifications(app,db,{auth});
 registerReports(app,db,{auth,admin,audit});
 registerTeamChat(app,db,{auth,dealAllowed});
 registerDistribution(app,db,{auth,admin,audit});
+registerAutomations(app,db,{auth,admin,audit});
+registerCohort(app,db,{auth});
+registerDataQuality(app,db,{auth,admin,uploadDir});
+registerMerge(app,db,{auth,admin,audit});
 const plugins=registerPlugins(app,db,{auth,admin,audit,confirmDangerousAction,uploadDir,secretFile:secretFilePath(uploadDir)});await plugins.start();
 registerPurge();
 app.use(express.static(resolve(root,'dist')));
