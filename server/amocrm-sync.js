@@ -27,6 +27,7 @@
 // minutes, at most an hour); after 10 attempts it stays in the log as an error. Stages and pipelines
 // new in amoCRM are created here first, so a deal is never put into another stage.
 import {exportPlan, insertRows, transform} from '../scripts/amocrm-lib.mjs';
+import {syncStageEvents} from './stage-history.js';
 import {pushToAmo} from './amocrm-push.js';
 
 export const syncModes = ['off', 'dry_run', 'amo_to_opencrm', 'both'];
@@ -186,7 +187,7 @@ export function remapRaw(changes, pairs) {
 // Pipelines and stages new in amoCRM are created here with the amoCRM IDs (a new pipeline also gets
 // its won and lost stages); the order of working stages follows amoCRM. A dry run only logs them and
 // returns stand-ins, so its plan shows the right stage.
-async function ensureStages(db, pipelines, dry, note) {
+async function ensureStages(db, pipelines, dry, note, primary) {
   const havePipelines = new Set((await db.query('SELECT id FROM pipelines')).rows.map(row => Number(row.id)));
   const haveStages = new Set((await db.query('SELECT id FROM stages')).rows.map(row => Number(row.id)));
   const color = value => /^#[0-9a-f]{3,8}$/i.test(value || '') ? value : '#dce7fb';
@@ -195,6 +196,32 @@ async function ensureStages(db, pipelines, dry, note) {
     const statuses = pipeline._embedded?.statuses || [];
     const active = statuses.filter(s => s.id !== 142 && s.id !== 143).sort((a, b) => (a.type === 1 ? -1 : 0) - (b.type === 1 ? -1 : 0) || a.sort - b.sort || a.id - b.id);
     const fresh = !havePipelines.has(Number(pipeline.id)), missing = active.filter(s => !haveStages.has(Number(s.id)));
+    if (!fresh && !dry && primary === 'amo') {
+      const local = (await db.query('SELECT id,kind,name,color,sort_order FROM stages WHERE pipeline_id=$1 ORDER BY sort_order,id', [pipeline.id])).rows;
+      const ordered = active.map(item => Number(item.id));
+      const shared = local.filter(stage => stage.kind === 'active' && ordered.includes(Number(stage.id)));
+      if (!missing.length && shared.length === ordered.length && shared.some((stage, index) => Number(stage.id) !== ordered[index])) {
+        await db.transaction(async () => {
+          for (const [index, id] of ordered.entries()) {
+            await db.query('UPDATE stages SET sort_order=$1 WHERE id=$2 AND pipeline_id=$3', [shared[index].sort_order, id, pipeline.id]);
+          }
+        })();
+        note({action: 'stages_reordered', entity_type: 'pipeline', amo_id: pipeline.id});
+      }
+      for (const status of statuses) {
+        const stage = local.find(row => {
+          if (status.id === 142) return row.kind === 'won';
+          if (status.id === 143) return row.kind === 'lost';
+          return row.kind === 'active' && Number(row.id) === Number(status.id);
+        });
+        if (!stage) continue;
+        const name = String(status.name || '').trim().slice(0, 120) || stage.name;
+        const tint = /^#[0-9a-f]{6}$/i.test(status.color || '') ? status.color : stage.color;
+        if (stage.name === name && stage.color.toLowerCase() === tint.toLowerCase()) continue;
+        await db.query('UPDATE stages SET name=$1,color=$2 WHERE id=$3 AND pipeline_id=$4', [name, tint, stage.id, pipeline.id]);
+        note({action: 'stage_updated', entity_type: 'stage', amo_id: status.id, opencrm_id: stage.id, details: {pipeline_id: pipeline.id}});
+      }
+    }
     if (!fresh && !missing.length) continue;
     note({action: 'stage_created', entity_type: 'pipeline', amo_id: pipeline.id, details: {pipeline: pipeline.name, new_pipeline: fresh, stages: missing.map(s => s.name)}});
     if (dry) {
@@ -328,7 +355,7 @@ export async function runSyncCycle(db, client, config, {log = console.log} = {})
     } catch (error) { failed.set(key(retry.entity_type, id), {type: retry.entity_type, id, error: String(error.message || error).slice(0, 500)}); }
   }
   remapRaw(changes, pairs);
-  const virtualStages = await ensureStages(db, ref.pipelines, dry, note);
+  const virtualStages = await ensureStages(db, ref.pipelines, dry, note, config.primary);
   const {result, userMap, amoFields, amoCustom, amoContacts, stateOf} = await prepare(db, ref, changes, {extraStages: virtualStages});
   const transformed = new Set(result.rows.deals.map(row => Number(row.id)));
   for (const lead of changes.leads) if (!transformed.has(Number(lead.id))) fail('deal', lead.id, `этап ${lead.status_id} воронки ${lead.pipeline_id} не найден`);
@@ -403,6 +430,13 @@ export async function runSyncCycle(db, client, config, {log = console.log} = {})
           note({action, entity_type: type, amo_id: amoId, opencrm_id: id, details: {fields: Object.fromEntries(changed.map(name => [name, plan.apply[name]]))}});
           if (!dry) await db.runAs(actorOf(rawRecord?.updated_by), () => db.transaction(async () => {
             await updateRecord(db, type, id, plan.apply, item.row);
+            if (type === 'deal' && 'stage_id' in plan.apply) {
+              // Mark only the trigger row produced by this inbound change, while the deal is locked.
+              await db.query(`UPDATE deal_stage_changes SET external_event_id='sync:' || $4::text || ':' || id
+                WHERE id=(SELECT id FROM deal_stage_changes WHERE deal_id=$1 ORDER BY id DESC LIMIT 1)
+                  AND from_stage_id=$2 AND to_stage_id=$3 AND external_event_id IS NULL`,
+                [id, current.stage_id, plan.apply.stage_id, Number(rawRecord?.updated_at) || started]);
+            }
             const lost = plan.conflicts.filter(conflict => conflict.kept === 'amo');
             if (lost.length && type !== 'task') await conflictNote(db, type, id, lost);
           })());
@@ -415,6 +449,8 @@ export async function runSyncCycle(db, client, config, {log = console.log} = {})
       }
     }
   }
+
+  if (!dry) await syncStageEvents(db, changes.events_history, userMap);
 
   // Notes are only added; the card history comes from amoCRM events, as in the move. Rows whose record
   // is not here (it failed above, or a dry run did not create it) are retried.

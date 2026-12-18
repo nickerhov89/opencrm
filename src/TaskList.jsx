@@ -4,7 +4,7 @@ import {CheckCircle2, Clock3, RotateCcw, Trash2, UserRound} from 'lucide-react';
 import {taskBoardSchedule} from './task-time.js';
 import './task-list.css';
 
-const types=['Связаться','Встреча','Письмо','Другое'];
+import {taskTypes as types} from './task-types.js';
 const localInput=accountDateTimeInput;
 
 export default function TaskList({tasks,state,setState,search,filter,users,currentUserId,onInspect,onDeal,onEntity,onBulk,canDelete,canEdit}){

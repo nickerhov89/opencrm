@@ -68,7 +68,7 @@ export default function DealPage({deal,stages,pipelines,users,contacts,companies
   const openEntity=(type,id)=>type==='company'?onOpenCompany?.(id):onOpenContact?.(id);
   useEffect(()=>{setTitle(deal.name);setTitleEdit(false);setMenu(false);setStageOpen(false);setPipelineOpen(false);setReasonOpen(false);setPendingStage(null)},[deal.id,deal.name,deal.stage_id,deal.loss_reason]);
   useEffect(()=>setTab('Основное'),[deal.id]);
-  const timeline=useMemo(()=>[...deal.notes.map(n=>({...n,type:'note',sort_at:n.created_at})),...(deal.communications||[]).map(c=>({...c,type:'communication',sort_at:c.created_at})),...(deal.chat||[]).map(c=>({...c,type:'chat',sort_at:c.created_at})),...(deal.emails||[]).map(e=>({...e,type:'email',sort_at:e.sent_at,body:[e.text,e.from?.address,e.from?.name,...(e.to||[]).map(t=>t.address)].join(' ')})),...deal.activity.filter(a=>a.event!=='Добавлена заметка'&&!a.event.startsWith('Задача выполнена:')&&a.event!=='Задача возвращена в работу').map(a=>({...a,type:'activity',sort_at:a.created_at})),...(deal.related_activity||[]).map(a=>({...a,id:-a.id,type:'activity',sort_at:a.created_at})),...deal.tasks.map(task=>({...task,type:'task',sort_at:task.completed_at||task.due_at||task.created_at}))].sort((a,b)=>(parseStamp(a.sort_at)?.getTime()??0)-(parseStamp(b.sort_at)?.getTime()??0)||a.id-b.id),[deal]);
+  const timeline=useMemo(()=>[...deal.notes.map(n=>({...n,type:'note',sort_at:n.created_at})),...(deal.communications||[]).map(c=>({...c,type:'communication',sort_at:c.created_at})),...(deal.chat||[]).map(c=>({...c,type:'chat',sort_at:c.created_at})),...(deal.emails||[]).map(e=>({...e,type:'email',sort_at:e.sent_at,body:[e.text,e.from?.address,e.from?.name,...[...(e.to||[]),...(e.cc||[])].flatMap(person=>[person.name,person.address]),...(e.attachments||[]).map(file=>file.filename)].join(' ')})),...deal.activity.filter(a=>a.event!=='Добавлена заметка'&&!a.event.startsWith('Задача выполнена:')&&a.event!=='Задача возвращена в работу').map(a=>({...a,type:'activity',sort_at:a.created_at})),...(deal.related_activity||[]).map(a=>({...a,id:-a.id,type:'activity',sort_at:a.created_at})),...deal.tasks.map(task=>({...task,type:'task',sort_at:task.completed_at||task.due_at||task.created_at}))].sort((a,b)=>(parseStamp(a.sort_at)?.getTime()??0)-(parseStamp(b.sort_at)?.getTime()??0)||a.id-b.id),[deal]);
   const query=timelineQuery.trim().toLocaleLowerCase('ru-RU');
   const [resultIndex,setResultIndex]=useState(0);
   const timelineScrollRef=useRef(null);
@@ -78,7 +78,7 @@ export default function DealPage({deal,stages,pipelines,users,contacts,companies
   };
   const matchesTimeline=item=>{
     if(timelineType!=='all'&&item.type!==timelineType)return false;
-    return !query||[item.body,item.event,item.subject,item.recipients?.map(user=>user.name).join(' '),item.title,item.task_type,item.owner_name,item.author,item.completion_result,item.entity_name].some(value=>String(value||'').toLocaleLowerCase('ru-RU').includes(query));
+    return !query||[item.body,item.description,item.event,item.subject,item.recipients?.map(user=>user.name).join(' '),item.title,item.task_type,item.owner_name,item.author,item.completion_result,item.entity_name].some(value=>String(value||'').toLocaleLowerCase('ru-RU').includes(query));
   };
   const filteredTimeline=timeline.filter(item=>!(item.type==='note'&&item.pinned)&&matchesTimeline(item));
   const visibleTimeline=query?filteredTimeline:groupActivity(filteredTimeline);

@@ -41,7 +41,7 @@ export default function DealEmail({item,onLoadEmail,onReplyEmail,canReply}){
   const [expanded,setExpanded]=useState(false),[full,setFull]=useState(null),[reply,setReply]=useState(null),[loading,setLoading]=useState(false);
   const incoming=item.direction==='incoming',Icon=incoming?Mail:MailOpen;
   const text=full??item.text,long=item.text_truncated||text.length>700||text.split('\n').length>12;
-  const toggle=async()=>{if(!expanded&&item.text_truncated&&full==null){setLoading(true);try{const letter=await onLoadEmail(item.id);if(letter)setFull(letter.text)}finally{setLoading(false)}}setExpanded(value=>!value)};
+  const toggle=async()=>{if(!expanded&&item.text_truncated&&full==null){setLoading(true);try{const letter=await onLoadEmail(item.id);if(!letter)return;setFull(letter.text)}finally{setLoading(false)}}setExpanded(value=>!value)};
   return <div className={'timeline-item deal-email '+(incoming?'incoming':'outgoing')}>
     <span className="timeline-icon"><Icon size={16}/></span>
     <div className="deal-email-body">

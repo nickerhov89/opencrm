@@ -4,7 +4,7 @@ import { Check, Trash2 } from 'lucide-react';
 import './task-result.css';
 import './task-board.css';
 import {taskBoardSchedule,taskSchedule} from './task-time.js';
-import {matchTaskFilter} from './task-filter.js';
+
 import TaskList from './TaskList.jsx';
 import TaskCalendar from './TaskCalendar.jsx';
 
@@ -26,18 +26,19 @@ function classify(task) {
 }
 
 function TaskCard({task,onDeal,onEntity,onInspect}) {
+  const group=classify(task);
   const contact=task.deal_contact_name||task.contact_name;
   const company=task.company_name&&task.company_name!==contact?task.company_name:null;
-  return <article className="task-board-card" tabIndex={0} onClick={()=>onInspect(task)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();onInspect(task)}}}>
+  return <article className="task-board-card" tabIndex={0} onClick={()=>onInspect(task)} onKeyDown={e=>{if(e.target===e.currentTarget&&['Enter',' '].includes(e.key)){e.preventDefault();onInspect(task)}}}>
     <div className="task-card-first"><span className="task-person">{contact||company||task.deal_name||'Без контакта'}{contact&&company&&<span className="task-company">, {company}</span>}</span>{task.stage_name&&<span className="task-stage" style={{background:task.stage_color||'#dce7fb'}}>{task.stage_name}</span>}</div>
     {(task.deal_name||task.company_name||task.contact_name)&&<button className="task-deal" onClick={e=>{e.stopPropagation();if(task.deal_id)onDeal(task.deal_id);else if(task.company_id)onEntity('company',task.company_id);else if(task.contact_id)onEntity('contact',task.contact_id)}}>{task.deal_name||task.company_name||task.contact_name}</button>}
-    <div className={'task-due '+(classify(task)==='overdue'?'late':classify(task)==='today'?'due-today':'')}>{taskBoardSchedule(task)} <span>для {task.owner_name||'ответственного'}</span></div>
+    <div className={'task-due '+(group==='overdue'?'late':group==='today'?'due-today':'')}>{taskBoardSchedule(task)} <span>для {task.owner_name||'ответственного'}</span></div>
     <div className="task-description"><span className="task-type">◔ <b>{task.task_type||'Связаться'}:</b></span> {task.title}</div>
     <button className="task-done" title={task.completed_at?'Посмотреть результат':'Завершить задачу'} onClick={e=>{e.stopPropagation();onInspect(task)}}><Check size={14}/></button>
   </article>;
 }
 
-const taskNoun=count=>count%10===1&&count%100!==11?'задача':count%10>=2&&count%10<=4&&(count%100<12||count%100>14)?'задачи':'задач';
+export const taskNoun=count=>count%10===1&&count%100!==11?'задача':count%10>=2&&count%10<=4&&(count%100<12||count%100>14)?'задачи':'задач';
 
 function Group({title,items,accent,initialLimit=8,onDeal,onEntity,onInspect}) {
   const [limit,setLimit]=useState(initialLimit);
@@ -54,9 +55,8 @@ export function TaskResultDialog({task,onClose,onEdit,onDeal,onEntity,onComplete
   return <div className="task-result-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)onClose()}}><section className="task-result-dialog" role="dialog" aria-modal="true" aria-label={task.completed_at?'Результат задачи':'Завершить задачу'}><div className="task-result-top"><button className="task-result-link" onClick={()=>{onClose();if(task.deal_id)onDeal(task.deal_id);else if(task.company_id)onEntity('company',task.company_id);else if(task.contact_id)onEntity('contact',task.contact_id)}} disabled={!task.deal_id&&!task.company_id&&!task.contact_id}>{task.deal_name||task.company_name||task.contact_name||'Задача без связи'}</button><span>{task.deal_contact_name||task.contact_name||task.company_name||''}</span></div><p className="task-result-summary"><time>{taskSchedule(task)}</time> для {task.owner_name||'ответственного'} <b>{task.task_type||'Связаться'} — {task.title}</b></p>{task.description&&<p className="task-description">{task.description}</p>}{task.completed_at?<div className="task-result-completed"><strong>Результат</strong><p>{task.completion_result||'Результат не указан'}</p><button onClick={reopen} disabled={busy}>Вернуть в работу</button></div>:<form onSubmit={submit}><input autoFocus value={result} onChange={event=>setResult(event.target.value)} maxLength={5000} placeholder="Добавить результат" aria-label="Результат задачи"/><button disabled={busy||!result.trim()}>{busy?'Сохраняем…':'Выполнить'}</button></form>}<div className="task-result-foot">{canDelete&&<button className="task-result-delete" onClick={remove} disabled={busy}><Trash2 size={13}/> Удалить задачу</button>}<button onClick={()=>{onClose();onEdit(task)}}>Изменить задачу</button><button onClick={onClose}>Закрыть</button></div></section></div>;
 }
 
-export default function TasksView({tasks,search,state,setState,filter,currentUserId,mode,onModeChange,onDeal,onEntity,onEdit,onComplete,onReopen,onDelete,onBulk,users,canDelete,canEdit}) {
+export default function TasksView({tasks:filtered,search,state,setState,filter,currentUserId,mode,onModeChange,onDeal,onEntity,onEdit,onComplete,onReopen,onDelete,onBulk,users,canDelete,canEdit}) {
   const [selected,setSelected]=useState(null);
-  const filtered=useMemo(()=>tasks.filter(t=>(state==='all'||(state==='done'?!!t.completed_at:!t.completed_at))&&matchTaskFilter(t,filter,currentUserId)&&[t.title,t.deal_name,t.contact_name,t.deal_contact_name,t.company_name,t.owner_name].join(' ').toLowerCase().includes(search.toLowerCase())),[tasks,search,state,filter,currentUserId]);
   const groups=useMemo(()=>Object.groupBy(filtered,classify),[filtered]);
   const props={onDeal,onEntity,onInspect:setSelected};
   let content;
