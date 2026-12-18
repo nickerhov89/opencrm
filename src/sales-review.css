@@ -1,0 +1,34 @@
+ .sales-breakdown,.sales-month{font-size:13px}
+.sales-breakdown>p{color:#748493;line-height:1.5}
+.sales-filters,.sales-totals{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:15px 0}
+.sales-filters{align-items:end}
+.sales-filters label{display:grid;gap:5px;font-size:12px;max-width:100%}
+.sales-filters label:has(input[type=checkbox]){display:flex;align-items:center;height:32px}
+.sales-filters select,.sales-filters input:not([type=checkbox]){border:1px solid #ccd5dd;background:transparent;color:inherit;border-radius:4px;height:33px;padding:4px 9px;width:185px;max-width:100%}
+.sales-breakdown button,.sales-totals button,.sales-link{background:none;border:0;color:#397dc4;cursor:pointer;padding:5px;font-size:13px}
+.sales-totals button:disabled{opacity:.45;cursor:default}
+.sales-totals strong{font-size:16px}
+.sales-scroll{overflow:auto;max-height:52vh}
+.sales-scroll table{width:100%;text-align:left;border-collapse:collapse;font-size:13px}
+.sales-scroll td,.sales-scroll th{padding:9px;border-bottom:1px solid #8295a32b}
+.sales-scroll th{background:#eff4f8;position:sticky;top:0}
+.sales-scroll button{text-align:left}
+.sales-scroll tr:hover{background:#6da4d910}
+:root[data-theme=dark] .sales-scroll th,:root[data-theme=dark] .sales-filters option{background:#223342}
+:root[data-theme=dark] :is(.sales-link,.sales-totals button,.sales-breakdown button){color:#8ac1ff}
+
+.top-search.sales-search{max-width:none;min-width:0}
+.top-search.sales-search input{min-width:0}
+.sales-owners{border:0;margin:10px 12px;padding:0;display:grid;gap:6px}
+.sales-owners label{display:flex;align-items:center;gap:6px;font-size:12px}
+.sales-owners input[type=checkbox]{width:14px;height:14px;margin:0}
+.sales-loading{padding:32px;text-align:center}
+
+.deal-stats h3{font-size:13px;margin:18px 0 6px}
+.stage-visit{padding:11px 0;font-size:13px;line-height:1.5;border-bottom:1px solid #879aab33}
+.stage-visit small{color:#788fa2}
+.deal-stats .sales-link{font-weight:600;text-align:left}
+.deal-detail .deal-timeline-filter{max-height:55vh;overflow:auto}
+
+.sales-controls{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:12px 0}
+.sales-controls :is(input,select,button){padding:6px 10px;border:1px solid #abb6c2;background:inherit;color:inherit;max-width:340px}

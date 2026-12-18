@@ -1,3 +1,4 @@
+import {formatDateTime} from './date-time.js';
 import React, {useEffect, useMemo, useState} from 'react';
 import CustomValueInput from './CustomValueInput.jsx';
 import './deal-list.css';
@@ -21,6 +22,8 @@ export default function DealTable({deals,onOpen,api,users,auth,onError,onBulk,cu
     {key:'stage',label:'ЭТАП СДЕЛКИ'},
     {key:'loss_reason',label:'ПРИЧИНА ОТКАЗА'},
     {key:'amount',label:'БЮДЖЕТ, ₽'},
+    {key:'next_task_at',label:'БЛИЖАЙШАЯ ЗАДАЧА'},
+    {key:'closed_at',label:'ЗАКРЫТА'},
     {key:'owner',label:'ОТВЕТСТВЕННЫЙ'},
     {key:'source',label:'ИСТОЧНИК'},
     {key:'tags',label:'ТЕГИ'},
@@ -36,7 +39,10 @@ export default function DealTable({deals,onOpen,api,users,auth,onError,onBulk,cu
   const sortedDeals=useMemo(()=>sortDeals(deals,sort.key,sort.direction,customFields),[deals,sort,customFields]);
   const orderedDefinitions=[...draft.map(key=>definitions.find(def=>def.key===key)).filter(Boolean),...definitions.filter(def=>!draft.includes(def.key))];
   const gridColumns=`34px ${visibleColumns.map(key=>key==='name'?'minmax(190px,1.6fr)':key==='amount'?'minmax(105px,.75fr)':'minmax(145px,1fr)').join(' ')}`;
-  const ids=deals.map(deal=>deal.id);
+  const [page,setPage]=useState(0);
+  const shown=sortedDeals.slice(page*100,page*100+100);
+  const ids=shown.map(deal=>deal.id);
+  useEffect(()=>{setPage(0);setSelected([]);setAction('')},[deals,sort]);
   useEffect(()=>setSelected(current=>current.filter(id=>ids.includes(id))),[deals]);
   const chosen=deals.filter(deal=>selected.includes(deal.id));
   const toggle=id=>setSelected(current=>current.includes(id)?current.filter(item=>item!==id):[...current,id]);
@@ -63,6 +69,7 @@ export default function DealTable({deals,onOpen,api,users,auth,onError,onBulk,cu
     if(key==='stage')return <span className="deal-list-stage"><i style={{background:deal.stage_color||'#bcd3f6'}}/>{deal.stage_name}</span>;
     if(key==='loss_reason')return <span>{deal.loss_reason||'—'}</span>;
     if(key==='amount')return <span>{money(deal.amount)}</span>;
+    if(['next_task_at','closed_at'].includes(key))return <span>{formatDateTime(deal[key])}</span>;
     if(key==='created'||key==='updated')return <span>{date(deal[key+'_at'])}</span>;
     if(key.startsWith('field:')){let values={};try{values=JSON.parse(deal.custom_values||'{}')}catch{}return <span>{values[key.slice(6)]||'—'}</span>}
     const property={contact:'contact_name',company:'company_name',owner:'owner_name',pipeline:'pipeline_name'}[key]||key;
@@ -74,15 +81,16 @@ export default function DealTable({deals,onOpen,api,users,auth,onError,onBulk,cu
   const bulkBar=selected.length>0&&<div className="deal-bulk-bar"><span>{selected.length} выбрано</span><button onClick={()=>chooseAction('owner')}>см. отв.</button><button onClick={()=>chooseAction('task')}>доб. задачу</button><button onClick={()=>chooseAction('stage')}>изм. этап</button><button onClick={()=>chooseAction('field')}>изм. поле</button><button onClick={()=>chooseAction('tags')}>ред. теги</button><button className="deal-bulk-danger" onClick={()=>chooseAction('delete')}>удалить</button><button className="deal-bulk-clear" onClick={()=>{setSelected([]);setAction('')}}>Сбросить</button></div>;
   return <div className="deal-list-page">
     {columnsOpen&&<div className="deal-columns-popover" role="dialog" aria-label="Колонки списка"><h2>КОЛОНКИ СПИСКА</h2><p>Выберите поля и порядок отображения</p><div className="deal-columns-options">{orderedDefinitions.map(def=><div className="deal-column-option" key={def.key}><label><input type="checkbox" checked={draft.includes(def.key)} disabled={def.key==='name'} onChange={event=>setDraft(current=>event.target.checked?[...current,def.key]:current.filter(key=>key!==def.key))}/><span>{def.label}</span></label>{draft.includes(def.key)&&<div><button aria-label={'Выше: '+def.label} disabled={draft.indexOf(def.key)===0} onClick={()=>moveDraft(def.key,-1)}>↑</button><button aria-label={'Ниже: '+def.label} disabled={draft.indexOf(def.key)===draft.length-1} onClick={()=>moveDraft(def.key,1)}>↓</button></div>}</div>)}</div><footer><button onClick={onCloseColumns}>Отмена</button><button className="blue-btn" disabled={busy} onClick={saveColumns}>{busy?'Сохраняем…':'Готово'}</button></footer></div>}
+     {sortedDeals.length>100&&<div className="sales-totals"><button disabled={!page} onClick={()=>{setPage(page-1);setSelected([]);setAction('')}}>Назад</button>Страница {page+1} из {Math.ceil(sortedDeals.length/100)}<button disabled={(page+1)*100>=sortedDeals.length} onClick={()=>{setPage(page+1);setSelected([]);setAction('')}}>Дальше</button></div>}
     {bulkBar}
     <div className="deal-list-table deal-list-desktop" style={{minWidth:Math.max(600,190+visibleColumns.length*155)}}>
       <div className="deal-list-head" style={{gridTemplateColumns:gridColumns}}><label><input type="checkbox" checked={ids.length>0&&selected.length===ids.length} onChange={event=>setSelected(event.target.checked?ids:[])}/></label>{visibleColumns.map(key=><button className={'deal-list-sort'+(sort.key===key?' selected':'')} key={key} onClick={()=>toggleSort(key)} aria-label={'Сортировать: '+definitions.find(def=>def.key===key)?.label+(sort.key===key?', сейчас '+(sort.direction==='asc'?'по возрастанию':'по убыванию'):'')} aria-pressed={sort.key===key}>{definitions.find(def=>def.key===key)?.label}<span aria-hidden="true">{sort.key===key?(sort.direction==='asc'?'↑':'↓'):'↕'}</span></button>)}</div>
-      {sortedDeals.map(deal=><div className="deal-list-row" style={{gridTemplateColumns:gridColumns}} key={deal.id}><label><input type="checkbox" checked={selected.includes(deal.id)} onChange={()=>toggle(deal.id)} aria-label={'Выбрать сделку '+deal.name}/></label>{visibleColumns.map(key=><React.Fragment key={key}>{cell(deal,key)}</React.Fragment>)}</div>)}
+      {shown.map(deal=><div className="deal-list-row" style={{gridTemplateColumns:gridColumns}} key={deal.id}><label><input type="checkbox" checked={selected.includes(deal.id)} onChange={()=>toggle(deal.id)} aria-label={'Выбрать сделку '+deal.name}/></label>{visibleColumns.map(key=><React.Fragment key={key}>{cell(deal,key)}</React.Fragment>)}</div>)}
       {!deals.length&&<div className="empty">Сделок пока нет</div>}
     </div>
     <div className="deal-mobile-list">
       <div className="deal-mobile-toolbar"><label><input type="checkbox" checked={ids.length>0&&selected.length===ids.length} onChange={event=>setSelected(event.target.checked?ids:[])}/> Выбрать все</label><select aria-label="Сортировка сделок" value={sort.key} onChange={event=>{const key=event.target.value;setSort({key,direction:key==='amount'||key==='created'||key==='updated'?'desc':'asc'})}}><option value="">Исходный порядок</option>{visibleColumns.map(key=><option value={key} key={key}>{definitions.find(def=>def.key===key)?.label}</option>)}</select><button aria-label="Изменить порядок сортировки" disabled={!sort.key} onClick={()=>setSort(current=>({...current,direction:current.direction==='asc'?'desc':'asc'}))}>{sort.direction==='asc'?'↑':'↓'}</button></div>
-      {sortedDeals.map(deal=><article className="deal-mobile-card" key={deal.id}><div className="deal-mobile-card-head"><input type="checkbox" checked={selected.includes(deal.id)} onChange={()=>toggle(deal.id)} aria-label={'Выбрать сделку '+deal.name}/><button onClick={()=>onOpen(deal.id)}>{deal.name}</button><strong>{money(deal.amount)}</strong></div><div className="deal-mobile-stage"><i style={{background:deal.stage_color||'#bcd3f6'}}/>{deal.stage_name}{showPipeline&&<small>{deal.pipeline_name}</small>}</div><div className="deal-mobile-fields">{visibleColumns.filter(key=>!['name','stage','amount'].includes(key)&&!(showPipeline&&key==='pipeline')).map(key=><div key={key}><span>{definitions.find(def=>def.key===key)?.label}</span>{cell(deal,key)}</div>)}</div></article>)}
+      {shown.map(deal=><article className="deal-mobile-card" key={deal.id}><div className="deal-mobile-card-head"><input type="checkbox" checked={selected.includes(deal.id)} onChange={()=>toggle(deal.id)} aria-label={'Выбрать сделку '+deal.name}/><button onClick={()=>onOpen(deal.id)}>{deal.name}</button><strong>{money(deal.amount)}</strong></div><div className="deal-mobile-stage"><i style={{background:deal.stage_color||'#bcd3f6'}}/>{deal.stage_name}{showPipeline&&<small>{deal.pipeline_name}</small>}</div><div className="deal-mobile-fields">{visibleColumns.filter(key=>!['name','stage','amount'].includes(key)&&!(showPipeline&&key==='pipeline')).map(key=><div key={key}><span>{definitions.find(def=>def.key===key)?.label}</span>{cell(deal,key)}</div>)}</div></article>)}
       {!deals.length&&<div className="empty">Сделок пока нет</div>}
     </div>
     <div className="deal-list-footer">{deals.length} сделок</div>

@@ -34,6 +34,16 @@ export const syncModes = ['off', 'dry_run', 'amo_to_opencrm', 'both'];
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const positive = value => Number.isSafeInteger(Number(value)) && Number(value) > 0 ? Number(value) : null;
 
+function ownerLinks(raw){
+  const links=new Map();
+  for(const pair of String(raw||'').split(',').map(v=>v.trim()).filter(Boolean)){
+    const [external,local,...rest]=pair.split(':').map(positive);
+    if(!external||!local||rest.length||links.has(external)||[...links.values()].includes(local))throw Error('Проверьте AMOCRM_USER_MAP');
+    links.set(external,local);
+  }
+  return links;
+}
+
 export function syncConfig(env = process.env) {
   const since = env.AMOCRM_SYNC_SINCE ? Date.parse(env.AMOCRM_SYNC_SINCE) : NaN;
   return {
@@ -45,6 +55,10 @@ export function syncConfig(env = process.env) {
     overlapSec: clamp(Number(env.AMOCRM_SYNC_OVERLAP_SEC ?? 120) || 0, 0, 3600),
     since: Number.isFinite(since) ? Math.floor(since / 1000) : null,
     defaultOwner: positive(env.AMOCRM_SYNC_DEFAULT_OWNER_ID),
+    ownerLinks:ownerLinks(env.AMOCRM_USER_MAP),
+    mirrorInbox: env.AMOCRM_SYNC_INBOX!=='off',
+    mirrorPipelines: env.AMOCRM_SYNC_PIPELINES!=='off',
+    aliases: new Set(String(env.AMOCRM_PIPELINE_ALIASES||'').split(',').map(Number).filter(Boolean)),
     // Records with these numbers and above were made in OpenCRM (deals, contacts, companies, tasks / notes).
     nativeFrom: positive(env.AMOCRM_SYNC_NATIVE_FROM) || 50000001,
     nativeNotesFrom: positive(env.AMOCRM_SYNC_NATIVE_NOTES_FROM) || 500000001
@@ -187,6 +201,35 @@ export function remapRaw(changes, pairs) {
 // Pipelines and stages new in amoCRM are created here with the amoCRM IDs (a new pipeline also gets
 // its won and lost stages); the order of working stages follows amoCRM. A dry run only logs them and
 // returns stand-ins, so its plan shows the right stage.
+// Переставляем только связанные воронки в их исходных позициях, не сдвигая локальные.
+export async function mirrorPipelineLabels(db,pipelines,aliases,note){
+  const local=(await db.query('SELECT id,name,sort_order FROM pipelines ORDER BY sort_order,id')).rows;
+  const byId=new Map(local.map(row=>[Number(row.id),row]));
+  const remote=pipelines.filter(row=>byId.has(Number(row.id))).sort((a,b)=>a.sort-b.sort||a.id-b.id);
+  const linked=new Set(remote.map(row=>Number(row.id)));
+  const slots=local.filter(row=>linked.has(Number(row.id)));
+  for(const [i,row] of remote.entries()){
+    const current=byId.get(Number(row.id));
+    const name=aliases.has(Number(row.id))?current.name:String(row.name||'').trim().slice(0,120)||current.name;
+    if(current.name===name&&current.sort_order===slots[i].sort_order)continue;
+    await db.query('UPDATE pipelines SET name=$1,sort_order=$2 WHERE id=$3',[name,slots[i].sort_order,row.id]);
+    note({action:'pipeline_updated',entity_type:'pipeline',amo_id:row.id,opencrm_id:row.id});
+  }
+}
+
+// Это снимок входящих. Принятие и отказ происходят в amoCRM, без повторного создания сделок.
+export function incomingSnapshot(rows){
+  const result=new Map();
+  for(const row of rows){
+    if(!row.uid||!positive(row.pipeline_id)||!positive(row.created_at))continue;
+    const id='amo:'+String(row.uid);
+    result.set(id,{id,pipeline_id:Number(row.pipeline_id),status:'pending',external:true,
+      title:row.category==='sip'?'Входящий звонок':'Входящая заявка',
+      source:'amoCRM · '+String(row.category||'').slice(0,32),created_at:unixToText(Number(row.created_at))});
+  }
+  return [...result.values()];
+}
+
 async function ensureStages(db, pipelines, dry, note, primary) {
   const havePipelines = new Set((await db.query('SELECT id FROM pipelines')).rows.map(row => Number(row.id)));
   const haveStages = new Set((await db.query('SELECT id FROM stages')).rows.map(row => Number(row.id)));
@@ -246,11 +289,12 @@ async function ensureStages(db, pipelines, dry, note, primary) {
 }
 
 // Raw amoCRM records (already with OpenCRM numbers) → transform rows and normalized states.
-export async function prepare(db, ref, changes, {extraStages = []} = {}) {
+export async function prepare(db, ref, changes, {extraStages = [],ownerLinks=new Map()} = {}) {
   const users = (await db.query('SELECT id,email FROM users')).rows.map(row => ({id: Number(row.id), email: String(row.email).toLowerCase()}));
   const byEmail = new Map(users.map(user => [user.email, user.id])), userIds = new Set(users.map(user => user.id));
   const amoUsers = new Map(ref.users.map(user => [Number(user.id), String(user.email || '').trim().toLowerCase()]));
-  const userMap = id => { if (!id) return null; const email = amoUsers.get(id); return (email && byEmail.get(email)) ?? (userIds.has(id) ? id : null); };
+  for(const local of ownerLinks.values())if(!userIds.has(local))throw Error('Не найден сотрудник OpenCRM из AMOCRM_USER_MAP');
+  const userMap = id => { if (!id) return null; if(ownerLinks.has(Number(id)))return ownerLinks.get(Number(id)); const email = amoUsers.get(id); return (email && byEmail.get(email)) ?? (userIds.has(id) ? id : null); };
   const stages = [...(await db.query('SELECT id,pipeline_id,kind,sort_order FROM stages')).rows.map(row => ({id: Number(row.id), pipeline_id: Number(row.pipeline_id), kind: row.kind, sort_order: Number(row.sort_order)})), ...extraStages];
   const wanted = {deal: [], contact: [], company: []};
   for (const lead of changes.leads) { wanted.deal.push(lead.id); wanted.contact.push(...(lead._embedded?.contacts || []).map(c => c.id)); wanted.company.push(...(lead._embedded?.companies || []).map(c => c.id)); }
@@ -356,7 +400,19 @@ export async function runSyncCycle(db, client, config, {log = console.log} = {})
   }
   remapRaw(changes, pairs);
   const virtualStages = await ensureStages(db, ref.pipelines, dry, note, config.primary);
-  const {result, userMap, amoFields, amoCustom, amoContacts, stateOf} = await prepare(db, ref, changes, {extraStages: virtualStages});
+  if(!dry&&config.primary==='amo'&&config.mirrorPipelines){
+    await db.transaction(()=>mirrorPipelineLabels(db,ref.pipelines,config.aliases||new Set(),note))();
+  }
+  if(!dry&&config.primary==='amo'&&config.mirrorInbox){
+    try{
+      const queue=await client.list('/api/v4/leads/unsorted','unsorted',{},100);
+      await saveSetting(db,'amocrm_pending_snapshot',{time:started,items:incomingSnapshot(queue)});
+    }catch{
+      counts.errors++;
+      note({action:'error',entity_type:'inbox',details:{error:'Не удалось обновить входящие amoCRM'}});
+    }
+  }
+  const {result, userMap, amoFields, amoCustom, amoContacts, stateOf} = await prepare(db, ref, changes, {extraStages: virtualStages,ownerLinks:config.ownerLinks});
   const transformed = new Set(result.rows.deals.map(row => Number(row.id)));
   for (const lead of changes.leads) if (!transformed.has(Number(lead.id))) fail('deal', lead.id, `этап ${lead.status_id} воронки ${lead.pipeline_id} не найден`);
   const noteKind = row => row.deal_id !== undefined ? 'note_leads' : row.entity_type === 'contact' ? 'note_contacts' : 'note_companies';
