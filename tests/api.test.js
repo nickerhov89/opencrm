@@ -391,6 +391,19 @@ test('первый вход, роли, сделка, задача и журна�
     assert.equal(result.custom_fields[0].value,'https://example.test/contract');
     assert.equal(JSON.parse((await request('/deals?pipeline_id='+pipeline.id))[0].custom_values)[dealField.id],'https://example.test/contract');
     assert.equal(result.attachments[0].filename,'brief.txt');
+    const renamed='/attachments/'+attachment.id+'/name';
+    await request(renamed,'PATCH',{filename:'brief.exe'},400);
+    await request(renamed,'PATCH',{filename:'notes.txt'});
+    const files=await request('/files?kind=deal&q=notes.txt');
+    assert.equal(files.items[0].canRename,true);
+    assert.equal(Number(files.bytes),Buffer.byteLength('Project brief'));
+    await request(renamed,'PATCH',{filename:'brief.txt'});
+    for(const direction of ['incoming','outgoing']){
+      await request('/deals/'+deal.id+'/communications','POST',{kind:'message',direction,body:'Привет demo-channel'},201);
+      const dialogs=await request('/dialogs?waiting=1&q=demo-channel');
+      assert.equal(dialogs.items.length,direction==='incoming'?1:0);
+    }
+    assert.equal((await request('/dialogs?q=demo-channel')).items.length,1);
     assert.equal(result.notes[0].body,'Call next week');
     assert.ok(result.activity.some(a=>a.event.includes('Этап изменён')));
     assert.ok(result.activity.some(a=>a.event.includes('Созвонились и согласовали следующий шаг')));

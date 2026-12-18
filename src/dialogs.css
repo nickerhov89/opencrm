@@ -1,0 +1,16 @@
+.dialogs-page{flex:1;min-height:0;overflow:auto;font-size:13px}
+.dialogs-page header,.dialogs-page footer{display:flex;align-items:center;flex-wrap:wrap;gap:16px;padding:16px 24px}
+.dialogs-page header{background:white;color:#344658}
+.dialogs-page input[type=search]{flex:1;min-width:min(290px,100%);padding:9px;border:1px solid #ccd6df}
+.dialogs-page p{margin:16px 24px}
+.dialogs-page button{padding:7px 12px;background:white;border:1px solid #dbe2e7;color:#4276a7}
+.dialogs-page button:disabled{opacity:.5}
+.dialogs-page .dialog-preview{display:grid;width:100%;grid-template-columns:minmax(0,1fr) auto;text-align:left;gap:5px 12px;padding:14px 24px;color:#607384;border-width:0 0 1px;font-size:12px}
+.dialog-preview b{color:#3672aa;font-size:14px}
+.dialog-preview :is(b,span){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dialog-preview span:last-child{grid-column:1/-1;color:#344658;font-size:13px}
+.dialogs-page .dialog-preview:hover{background:#eff6fc}
+[data-theme=dark] .dialogs-page :is(header,input,button){background:#233441;color:#e2ebf4;border-color:#40505d}
+[data-theme=dark] .dialogs-page .dialog-preview:hover{background:#304554}
+[data-theme=dark] .dialog-preview b{color:#96cafc}
+[data-theme=dark] .dialog-preview span:last-child{color:#e2ebf4}
