@@ -1,8 +1,10 @@
 // PostgreSQL text timestamps without an offset are UTC, just like ISO timestamps with Z.
 // Date-only custom fields are calendar dates and must never shift to the previous day.
 let timeZone = 'Europe/Moscow';
+let inputFormatter;
 export function setAccountTimeZone(value) {
   try { new Intl.DateTimeFormat('ru-RU', {timeZone: value}).format(); timeZone = value; } catch { timeZone = 'Europe/Moscow'; }
+  inputFormatter=undefined;
 }
 export function parseTimestamp(value) {
   if (!value) return null;
@@ -24,7 +26,8 @@ export const formatDateTime = value => formatTimestamp(value, {day:'2-digit', mo
 export const getAccountTimeZone=()=>timeZone;
 export function accountDateTimeInput(value){
  const date=parseTimestamp(value);if(!date)return '';
- const parts=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(date).map(part=>[part.type,part.value]));
+ inputFormatter??=new Intl.DateTimeFormat('en-GB',{timeZone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+ const parts=Object.fromEntries(inputFormatter.formatToParts(date).map(part=>[part.type,part.value]));
  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
 }
 export function fromAccountDateTime(value){
