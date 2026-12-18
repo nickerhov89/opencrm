@@ -8,6 +8,13 @@ const eventLabels={'lead.created':'Новая заявка','deal.created':'Но
 const defaultEvents=['lead.created','deal.created','deal.stage_changed'];
 
 export default function IntegrationSettings({api,onError}) {
+  const [sync,setSync]=useState(null);
+  useEffect(()=>{
+    let active=true;
+    const refresh=()=>api('/sync/status').then(data=>{if(active)setSync(data)}).catch(()=>{if(active)setSync(null)});
+    refresh();const timer=setInterval(refresh,60000);
+    return ()=>{active=false;clearInterval(timer)};
+  },[]);
   const [keys,setKeys]=useState([]),[hooks,setHooks]=useState([]),[deliveries,setDeliveries]=useState([]);
   const [keyName,setKeyName]=useState(''),[selectedScopes,setSelectedScopes]=useState(['leads:write']);
   const [hookName,setHookName]=useState(''),[hookUrl,setHookUrl]=useState(''),[selectedEvents,setSelectedEvents]=useState(defaultEvents);
@@ -27,6 +34,14 @@ export default function IntegrationSettings({api,onError}) {
   const rotate=hook=>{if(window.confirm('Поменять секрет? Старые подписи больше не пройдут проверку.'))void action(async()=>{const result=await api(`/integrations/webhooks/${hook.id}/rotate-secret`,{method:'POST'});setRevealed({label:`Новый секрет: ${hook.name}`,value:result.secret})})};
   const test=hook=>void action(async()=>{await api(`/integrations/webhooks/${hook.id}/test`,{method:'POST'});setSelectedHook(hook.id);setTimeout(()=>loadDeliveries(hook.id).catch(onError),1000)});
   return <div className="settings-body integrations-page">
+    <section className="settings-card">
+      <h2>Обмен с amoCRM</h2>
+      {sync?<><p>amoCRM → OpenCRM · {sync.mode==='off'?'выключено':sync.mode==='dry_run'?'проверка без записи':'включено'} · отставание {sync.lag_seconds.amo_to_opencrm??'—'} сек.</p>
+        <p>OpenCRM → amoCRM · {sync.writes_to_amo?'запись включена':sync.to_amo==='dry_run'?'проверка без записи':'выключено'}</p>
+        <p>Последний успешный цикл · {sync.last_ok_at?new Date(sync.last_ok_at).toLocaleString('ru-RU'):'—'}</p>
+        <p>За час · ошибок {sync.errors_last_hour}, конфликтов {sync.conflicts_last_hour}. Ожидают повтора {sync.retry_queue}</p>
+        {sync.last_error&&<p role="alert">Последний цикл не завершён. Проверьте журнал синхронизации.</p>}</>:<p>Состояние обмена недоступно</p>}
+    </section>
     <MetrikaSettings api={api} onError={onError}/>
     <div className="settings-section-heading"><div><h2>Интеграции</h2><p>Подключайте сайт, автоматизации и внешние сервисы через API и webhooks.</p></div></div>
     <div className="integrations-note">Доступ к настройкам есть только у администратора. Ключи и секреты показываются один раз — сохраните их в менеджере секретов. Используйте HTTPS для внешних webhook-адресов.</div>

@@ -20,7 +20,16 @@ function Event({task,onInspect,timed=false,style}) {
 }
 
 export default function TaskCalendar({tasks,mode,onModeChange,onInspect,focusDate}) {
-  const [cursor,setCursor]=useState(()=>focusDate?new Date(focusDate+'T00:00'):today());
+  const [cursor,setCursor]=useState(()=>{
+    const date=focusDate||new URLSearchParams(location.search).get('date');
+    return /^\d{4}-\d{2}-\d{2}$/.test(date)&&Number.isFinite(Date.parse(date))?new Date(date+'T00:00'):today();
+  });
+  useEffect(()=>{
+    if(!location.pathname.endsWith('/tasks'))return;
+    const params=new URLSearchParams(location.search);
+    params.set('date',[cursor.getFullYear(),String(cursor.getMonth()+1).padStart(2,'0'),String(cursor.getDate()).padStart(2,'0')].join('-'));
+    history.replaceState(history.state,'','?'+params);
+  },[cursor,mode]);
   const [expandedAllDay,setExpandedAllDay]=useState('');
   const scrollRef=useRef(null);
   const monthRef=useRef(null);

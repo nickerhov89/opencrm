@@ -403,6 +403,12 @@ export async function runSyncCycle(db, client, config, {log = console.log} = {})
   if(!dry&&config.primary==='amo'&&config.mirrorPipelines){
     await db.transaction(()=>mirrorPipelineLabels(db,ref.pipelines,config.aliases||new Set(),note))();
   }
+  if(!dry&&config.primary==='amo'&&Array.isArray(ref.custom_fields_leads)){
+    const rules=ref.custom_fields_leads.flatMap(field=>(field.required_statuses||[]).map(s=>({
+      pipeline:Number(s.pipeline_id),status:Number(s.status_id),field:Number(field.id)
+    }))).filter(r=>positive(r.pipeline)&&positive(r.status)&&positive(r.field));
+    await saveSetting(db,'amocrm_required_snapshot',{time:started,rules});
+  }
   if(!dry&&config.primary==='amo'&&config.mirrorInbox){
     try{
       const queue=await client.list('/api/v4/leads/unsorted','unsorted',{},100);
@@ -506,6 +512,14 @@ export async function runSyncCycle(db, client, config, {log = console.log} = {})
     }
   }
 
+  if(!dry && changes.tasks.length){
+    const authors=changes.tasks.map(t=>[t.id,userMap(Number(t.created_by))]).filter(pair=>pair[1]);
+    if(authors.length)await db.transaction(async()=>{
+      await db.query("SET LOCAL opencrm.source_mirror='1'");
+      await db.query(`UPDATE tasks t SET created_by=a.author FROM unnest($1::bigint[],$2::bigint[]) a(id,author)
+      WHERE t.id=a.id AND t.created_by IS NULL`,[authors.map(a=>a[0]),authors.map(a=>a[1])]);
+    })();
+  }
   if (!dry) await syncStageEvents(db, changes.events_history, userMap);
 
   // Notes are only added; the card history comes from amoCRM events, as in the move. Rows whose record

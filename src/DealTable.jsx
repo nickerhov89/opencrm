@@ -10,10 +10,11 @@ const defaults=['name','contact','company','stage','amount'];
 const money=value=>new Intl.NumberFormat('ru-RU').format(Number(value)||0)+' ₽';
 const date=value=>value?new Date(value.replace(' ','T')).toLocaleDateString('ru-RU'):'—';
 
-export default function DealTable({deals,onOpen,api,users,auth,onError,onBulk,customFields,columnsOpen,onCloseColumns,showPipeline=false}){
+export default function DealTable({remote,deals,onOpen,api,users,auth,onError,onBulk,customFields,columnsOpen,onCloseColumns,showPipeline=false}){
   const [columns,setColumns]=useState(defaults),[draft,setDraft]=useState(defaults);
   const [selected,setSelected]=useState([]),[action,setAction]=useState(''),[target,setTarget]=useState('');
-  const [sort,setSort]=useState({key:'',direction:'asc'});
+  const [localSort,setLocalSort]=useState({key:'',direction:'asc'});
+  const {sort,setSort}=remote||{sort:localSort,setSort:setLocalSort};
   const [taskTitle,setTaskTitle]=useState(''),[due,setDue]=useState(''),[stageOptions,setStageOptions]=useState([]),[lossReason,setLossReason]=useState(''),[fieldOptions,setFieldOptions]=useState([]),[fieldValue,setFieldValue]=useState(''),[tagMode,setTagMode]=useState('add'),[tags,setTags]=useState(''),[busy,setBusy]=useState(false);
   const definitions=useMemo(()=>[
     {key:'name',label:'НАЗВАНИЕ СДЕЛКИ'},
@@ -36,13 +37,14 @@ export default function DealTable({deals,onOpen,api,users,auth,onError,onBulk,cu
   useEffect(()=>{if(columnsOpen)setDraft(columns.filter(key=>definitions.some(def=>def.key===key)))},[columnsOpen,columns,definitions]);
   const validColumns=columns.filter(key=>definitions.some(def=>def.key===key));
   const visibleColumns=validColumns.length?validColumns:defaults;
-  const sortedDeals=useMemo(()=>sortDeals(deals,sort.key,sort.direction,customFields),[deals,sort,customFields]);
+  const sortedDeals=useMemo(()=>remote?deals:sortDeals(deals,sort.key,sort.direction,customFields),[deals,sort,customFields]);
   const orderedDefinitions=[...draft.map(key=>definitions.find(def=>def.key===key)).filter(Boolean),...definitions.filter(def=>!draft.includes(def.key))];
   const gridColumns=`34px ${visibleColumns.map(key=>key==='name'?'minmax(190px,1.6fr)':key==='amount'?'minmax(105px,.75fr)':'minmax(145px,1fr)').join(' ')}`;
-  const [page,setPage]=useState(0);
-  const shown=sortedDeals.slice(page*100,page*100+100);
+  const [localPage,setLocalPage]=useState(0);
+  const {page,setPage,count}=remote||{page:localPage,setPage:setLocalPage,count:sortedDeals.length};
+  const shown=remote?deals:sortedDeals.slice(page*100,page*100+100);
   const ids=shown.map(deal=>deal.id);
-  useEffect(()=>{setPage(0);setSelected([]);setAction('')},[deals,sort]);
+  useEffect(()=>{setLocalPage(0);setSelected([]);setAction('')},[deals,sort]);
   useEffect(()=>setSelected(current=>current.filter(id=>ids.includes(id))),[deals]);
   const chosen=deals.filter(deal=>selected.includes(deal.id));
   const toggle=id=>setSelected(current=>current.includes(id)?current.filter(item=>item!==id):[...current,id]);
@@ -81,7 +83,7 @@ export default function DealTable({deals,onOpen,api,users,auth,onError,onBulk,cu
   const bulkBar=selected.length>0&&<div className="deal-bulk-bar"><span>{selected.length} выбрано</span><button onClick={()=>chooseAction('owner')}>см. отв.</button><button onClick={()=>chooseAction('task')}>доб. задачу</button><button onClick={()=>chooseAction('stage')}>изм. этап</button><button onClick={()=>chooseAction('field')}>изм. поле</button><button onClick={()=>chooseAction('tags')}>ред. теги</button><button className="deal-bulk-danger" onClick={()=>chooseAction('delete')}>удалить</button><button className="deal-bulk-clear" onClick={()=>{setSelected([]);setAction('')}}>Сбросить</button></div>;
   return <div className="deal-list-page">
     {columnsOpen&&<div className="deal-columns-popover" role="dialog" aria-label="Колонки списка"><h2>КОЛОНКИ СПИСКА</h2><p>Выберите поля и порядок отображения</p><div className="deal-columns-options">{orderedDefinitions.map(def=><div className="deal-column-option" key={def.key}><label><input type="checkbox" checked={draft.includes(def.key)} disabled={def.key==='name'} onChange={event=>setDraft(current=>event.target.checked?[...current,def.key]:current.filter(key=>key!==def.key))}/><span>{def.label}</span></label>{draft.includes(def.key)&&<div><button aria-label={'Выше: '+def.label} disabled={draft.indexOf(def.key)===0} onClick={()=>moveDraft(def.key,-1)}>↑</button><button aria-label={'Ниже: '+def.label} disabled={draft.indexOf(def.key)===draft.length-1} onClick={()=>moveDraft(def.key,1)}>↓</button></div>}</div>)}</div><footer><button onClick={onCloseColumns}>Отмена</button><button className="blue-btn" disabled={busy} onClick={saveColumns}>{busy?'Сохраняем…':'Готово'}</button></footer></div>}
-     {sortedDeals.length>100&&<div className="sales-totals"><button disabled={!page} onClick={()=>{setPage(page-1);setSelected([]);setAction('')}}>Назад</button>Страница {page+1} из {Math.ceil(sortedDeals.length/100)}<button disabled={(page+1)*100>=sortedDeals.length} onClick={()=>{setPage(page+1);setSelected([]);setAction('')}}>Дальше</button></div>}
+     {count>100&&<div className="sales-totals"><button disabled={!page} onClick={()=>{setPage(page-1);setSelected([]);setAction('')}}>Назад</button>Страница {page+1} из {Math.ceil(count/100)}<button disabled={(page+1)*100>=count} onClick={()=>{setPage(page+1);setSelected([]);setAction('')}}>Дальше</button></div>}
     {bulkBar}
     <div className="deal-list-table deal-list-desktop" style={{minWidth:Math.max(600,190+visibleColumns.length*155)}}>
       <div className="deal-list-head" style={{gridTemplateColumns:gridColumns}}><label><input type="checkbox" checked={ids.length>0&&selected.length===ids.length} onChange={event=>setSelected(event.target.checked?ids:[])}/></label>{visibleColumns.map(key=><button className={'deal-list-sort'+(sort.key===key?' selected':'')} key={key} onClick={()=>toggleSort(key)} aria-label={'Сортировать: '+definitions.find(def=>def.key===key)?.label+(sort.key===key?', сейчас '+(sort.direction==='asc'?'по возрастанию':'по убыванию'):'')} aria-pressed={sort.key===key}>{definitions.find(def=>def.key===key)?.label}<span aria-hidden="true">{sort.key===key?(sort.direction==='asc'?'↑':'↓'):'↕'}</span></button>)}</div>

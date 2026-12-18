@@ -22,6 +22,7 @@ export default function SalesMovements({pipeline,from,to,revision,users,fields,s
   return <section className="analytics-white sales-breakdown">
     <h3>ИЗ КАКОГО ЭТАПА В КАКОЙ</h3>
     <p>По дате перехода. Ответственный, теги и поля сделки — текущие. Одна сделка может переходить несколько раз.</p>
+    <p>Отбор по дате перехода и исходной воронке. Автор указан на момент события. Ответственный, теги и поля отражают текущее состояние сделки.</p>
     <div className="sales-filters">
       {select('start','Из этапа',stages)}
       {select('end','В этап',stages)}

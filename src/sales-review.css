@@ -32,3 +32,11 @@
 
 .sales-controls{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:12px 0}
 .sales-controls :is(input,select,button){padding:6px 10px;border:1px solid #abb6c2;background:inherit;color:inherit;max-width:340px}
+
+.sales-rule-state{padding:9px 12px;font-size:12px;line-height:1.4;border-bottom:1px solid #8d9ba84d}
+@media(min-width:901px) and (max-width:1500px){
+  .top-actions:has(.deal-csv-more)>.icon-btn[title$="CSV"]{display:none}
+  .top-actions .deal-csv-more{display:block}
+  .top-search.sales-search .task-active-filter{max-width:95px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .top-actions:has(.deal-csv-more) .total-label{font-size:12px;white-space:normal;max-width:150px}
+}

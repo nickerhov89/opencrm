@@ -39,11 +39,11 @@ export default function Dashboard({ accountName='OpenCRM', api, onError, deals, 
   const [from, setFrom] = useState(dateField(new Date(accountCalendarDate(new Date()).getFullYear(), accountCalendarDate(new Date()).getMonth(), 1)));
   const [to, setTo] = useState(dateField(accountCalendarDate(new Date())));
   const [visible, setVisible] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('opencrm-dashboard-tiles') || '{}'); } catch { return {}; }
+    try { return JSON.parse(localStorage.getItem('opencrm-dashboard-tiles-'+currentUser.id) || '{}'); } catch { return {}; }
   });
   const [data,setData]=useState({overdue:0,completed:0,todo:0,without:{n:0,amount:0},sources:[],periodDealCount:0,managerRows:[],recent:[],events:[]});
   const show = key => visible[key] !== false;
-  const changeVisible = key => setVisible(old => { const next = { ...old, [key]: !show(key) }; localStorage.setItem('opencrm-dashboard-tiles', JSON.stringify(next)); return next; });
+  const changeVisible = key => setVisible(old => { const next = { ...old, [key]: !show(key) }; localStorage.setItem('opencrm-dashboard-tiles-'+currentUser.id, JSON.stringify(next)); return next; });
   const [start, end] = useMemo(() => rangeFor(period, from, to), [period, from, to]);
   useEffect(()=>{let active=true;const params=new URLSearchParams({from:dateField(start),to:dateField(end),scope,q:query});api('/dashboard?'+params).then(result=>{if(active)setData(result)}).catch(error=>{if(active)onError(error)});return()=>{active=false}},[api,start,end,scope,query,deals,tasks]);
   const sources=data.sources.map(item=>[item.name,item.count]);

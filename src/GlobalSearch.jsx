@@ -15,6 +15,8 @@ export default function GlobalSearch({api, initialQuery = '', section = null, an
   const [results, setResults] = useState(emptyResults);
   const [loading, setLoading] = useState(false);
   const [active, setActive] = useState(section ? -1 : 0);
+  const [page,setPage]=useState(0);
+  useEffect(()=>setPage(0),[query]);
   const inputRef = useRef(null);
 
   useEffect(() => { inputRef.current?.focus(); }, []);
@@ -26,13 +28,13 @@ export default function GlobalSearch({api, initialQuery = '', section = null, an
     let live = true;
     setLoading(true);
     const timer = setTimeout(() => {
-      api('/search?q=' + encodeURIComponent(q))
+      api('/search?q=' + encodeURIComponent(q)+'&page='+page)
         .then(data => { if (live) setResults(data); })
         .catch(error => { if (live) onError(error); })
         .finally(() => { if (live) setLoading(false); });
     }, 180);
     return () => { live = false; clearTimeout(timer); };
-  }, [query, section]);
+  }, [query, section,page]);
 
   const items = useMemo(() => [
     ...results.deals.map(item => ({kind: 'deal', ...item})),
@@ -98,6 +100,7 @@ export default function GlobalSearch({api, initialQuery = '', section = null, an
                 </div>;
               })}
       </div>
+      {(page>0||groups.some(([key])=>results[key].length===8))&&<div className="sales-controls"><button type="button" disabled={!page||loading} onClick={()=>setPage(page-1)}>Назад</button>Страница {page+1}<button type="button" disabled={loading||!groups.some(([key])=>results[key].length===8)} onClick={()=>setPage(page+1)}>Далее</button></div>}
       <footer>↑ ↓ выбрать <span>{section ? 'Enter искать в разделе' : 'Enter открыть'}</span><span>⌘/Ctrl+Enter новая вкладка</span><span>Esc закрыть</span></footer>
     </section>
   </>;
