@@ -2,7 +2,7 @@ import {accountDateTimeInput,accountCalendarDate,parseTimestamp} from './date-ti
 export const emptyTaskFilter={preset:'',owner:'',type:'',dueFrom:'',dueTo:''};
 
 export function matchTaskFilter(task,filter,currentUserId,now=new Date()){
-  if(filter.owner&&String(task.owner_id)!==String(filter.owner))return false;
+  if(filter.owner==='none'?task.owner_id!=null:filter.owner&&String(task.owner_id)!==String(filter.owner))return false;
   if(filter.type&&task.task_type!==filter.type)return false;
   const due=parseTimestamp(task.due_at);
   const date=accountDateTimeInput(due).slice(0,10);
@@ -26,4 +26,29 @@ export function filterTasks(tasks, state, filter, userId, search, now = new Date
       task.deal_name, task.contact_name, task.deal_contact_name, task.company_name, task.owner_name]
       .some(value => value?.toLowerCase().includes(query));
   });
+}
+
+export function taskFilterLabel(filter,state,users){
+  const {owner,type,dueFrom,dueTo,preset}=filter;
+  return [
+    owner==='none'?'Без ответственного':owner&&users.find(u=>String(u.id)===String(owner))?.name,
+    ({today:'Сегодня',tomorrow:'Завтра',overdue:'Просроченные',mine:'Только мои'})[preset],
+    type,dueFrom&&'с '+dueFrom,dueTo&&'по '+dueTo,
+    state==='done'?'Выполненные':state==='all'?'Все статусы':''
+  ].filter(Boolean).join(' · ');
+}
+export async function loadTaskPages(api,state,isCurrent){
+  let before='',tasks=[];
+  while(isCurrent()){
+    const page=await api('/tasks?state='+state+'&paged=1'+(before?'&before='+before:''));
+    tasks.push(...page);
+    if(page.length<1000)break;
+    const next=Number(page.at(-1).id);
+    if(!next||before&&next>=before)throw Error('Обновите страницу для загрузки всех задач');
+    before=next;
+  }
+  return tasks.sort(sortByDue);
+}
+export function sortByDue(a,b){
+  return (!a.due_at)-(!b.due_at)||String(a.due_at).localeCompare(String(b.due_at))||b.id-a.id;
 }

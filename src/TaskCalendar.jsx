@@ -19,8 +19,8 @@ function Event({task,onInspect,timed=false,style}) {
   return <button className={`amo-calendar-event${late?' late':''}${task.completed_at?' done':''}${timed?' timed':''}`} style={style} onClick={()=>onInspect(task)} title={`${taskTime(task)} · ${label(task)}`}><span>{!task.all_day&&taskTime(task)} {label(task)}</span></button>;
 }
 
-export default function TaskCalendar({tasks,mode,onModeChange,onInspect}) {
-  const [cursor,setCursor]=useState(today);
+export default function TaskCalendar({tasks,mode,onModeChange,onInspect,focusDate}) {
+  const [cursor,setCursor]=useState(()=>focusDate?new Date(focusDate+'T00:00'):today());
   const [expandedAllDay,setExpandedAllDay]=useState('');
   const scrollRef=useRef(null);
   const monthRef=useRef(null);
