@@ -9,9 +9,22 @@ export default function AutomationSettings({api,onError,pipelines,users,customFi
  const patchAction=(index,patch)=>change('actions',draft.actions.map((action,i)=>i===index?{...action,...patch}:action));
  const patchCondition=(index,patch)=>change('conditions',draft.conditions.map((item,i)=>i===index?{...item,...patch}:item));
  const act=async work=>{setBusy(true);try{await work();await load()}catch(error){onError(error)}finally{setBusy(false)}};
+ const template=(event,text)=>{
+   setPreview(null);
+   setDraft({pipeline_id:pipelines[0]?.id,stage_id:null,event,name:text,enabled:false,conditions:[],actions:[{type:'create_task',text,days:0}]});
+ };
  const stageName=id=>stages.find(stage=>stage.id===Number(id))?.name||'Все этапы';
  const fields=[['source','Источник'],['tags','Теги'],['amount','Бюджет'],['name','Название'],['owner_id','Ответственный'],...customFields.filter(f=>f.entity_type==='deal').map(f=>['field:'+f.id,f.name])];
  return <div className="settings-body automation-settings"><div className="settings-section-heading"><h2>Роботы</h2><button disabled={busy} onClick={()=>act(()=>api('/automation-rules/migrate-legacy',{method:'POST'}))}>Перенести одиночные правила</button><button className="blue-btn" onClick={()=>{setPreview(null);setDraft({name:'',pipeline_id:pipelines[0]?.id,stage_id:null,event:'deal.stage_entered',enabled:false,conditions:[],actions:[{type:'create_task',text:'Связаться с клиентом',days:0}]})}}>Добавить правило</button></div>{!enabled&&<p role="status">Исполнение приостановлено: главная CRM — amoCRM или роботы отключены на сервере.</p>}
+ <section className="settings-card">
+   <h3>Шаблоны отдела продаж</h3>
+   <p>Выберите воронку и этап, проверьте исполнителя и срок. Шаблон откроется выключенным.</p>
+   <div className="sales-totals">
+    <button onClick={()=>template('deal.created','Взять в работу')}>При создании сделки</button>
+    <button onClick={()=>template('deal.stage_entered','Взять в работу')}>При входе на этап</button>
+    <button onClick={()=>template('email.incoming','Ответить на письмо клиента')}>При входящем письме</button>
+   </div>
+ </section>
  <section className="settings-card">{rules.map(rule=><div className="settings-form-row" key={rule.id}><span><b>{rule.name}</b><br/>{events.find(([event])=>event===rule.event)?.[1]} · {stageName(rule.stage_id)} · {rule.enabled?'Включено':'Выключено'} · действий: {rule.actions.length}</span><button onClick={()=>{setPreview(null);setDraft(rule)}}>Изменить</button><button disabled={busy} onClick={()=>act(async()=>{const result=await api('/automation-rules/'+rule.id+'/preview',{method:'POST'});setPreview(result)})}>Предпросмотр</button></div>)}{!rules.length&&<p>Правил пока нет. Существующие одиночные задачи на этапах настраиваются в воронке.</p>}</section>
  {preview&&<p role="status">Совпадают {preview.deals.length} из первых {preview.limit} сделок: {preview.deals.map(deal=>deal.name).join(', ')||'нет совпадений'}. Действия не выполнялись.</p>}
  {draft&&<section className="settings-card"><form onSubmit={event=>{event.preventDefault();act(async()=>{await api('/automation-rules'+(draft.id?'/'+draft.id:''),{method:draft.id?'PUT':'POST',body:draft});setDraft(null)})}}>

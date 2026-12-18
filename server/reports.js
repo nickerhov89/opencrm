@@ -63,7 +63,11 @@ export function registerReports(app, db, {auth, admin, audit}) {
     const range = period(req);
     if (!range) return fail(res, 400, 'Проверьте период отчёта');
     const direction = ['incoming', 'outgoing'].includes(req.query.direction) ? req.query.direction : '';
-    const rows = await calls(...range);
+    const allCalls = await calls(...range);
+    const results = [...new Set(allCalls.map(row=>row.result).filter(Boolean))].sort();
+    const rows = allCalls.filter(row=>(!req.query.employee||String(row.user_id??'none')===req.query.employee)
+      &&(!req.query.result||row.result===req.query.result));
+    const page=Math.min(100000,Math.max(0,parseInt(req.query.page,10)||0));
     const users = new Map((await db.prepare('SELECT id,name FROM users').all()).map(user => [Number(user.id), user.name]));
     const people = new Map();
     for (const row of rows) {
@@ -78,9 +82,9 @@ export function registerReports(app, db, {auth, admin, audit}) {
     // As in amoCRM, the average is over every row of the chart, calls without an employee included.
     const staff = list.length || 1;
     const recent = rows.filter(row => !direction || row.direction === direction)
-      .sort((a, b) => b.at.localeCompare(a.at) || b.key.localeCompare(a.key)).slice(0, 100)
+      .sort((a, b) => b.at.localeCompare(a.at) || b.key.localeCompare(a.key)).slice(page*100, page*100+101)
       .map(row => ({...row, user_name: row.user_id == null ? '' : users.get(Number(row.user_id)) || ''}));
-    res.json({from: range[0], to: range[1], people: list, total, average: {incoming: Math.round(total.incoming / staff), outgoing: Math.round(total.outgoing / staff), seconds: Math.round(total.seconds / staff)}, recent});
+    res.json({from: range[0], to: range[1], people: list, total, average: {incoming: Math.round(total.incoming / staff), outgoing: Math.round(total.outgoing / staff), seconds: Math.round(total.seconds / staff)}, results, recent:recent.slice(0,100), more:recent.length>100});
   });
 
   // Goals: one row per employee and month. Progress is won deals of the employee closed that month.

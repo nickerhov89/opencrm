@@ -28,9 +28,10 @@ async function load(path, options = {}) {
 }
 
 // Analytics → Звонки: incoming and outgoing calls of each employee, and the latest calls.
-export function CallsReport({from, to, revision, onDeal, onEntity}) {
+export function CallsReport({from, to, revision, onDeal, onEntity,users=[]}) {
+  const [employee,setEmployee]=useState(''),[result,setResult]=useState(''),[page,setPage]=useState(0);
   const [basis, setBasis] = useState('count'), [direction, setDirection] = useState(''), [playing, setPlaying] = useState('');
-  const params = new URLSearchParams({from, to});
+  const params = new URLSearchParams({from, to,employee,result,page});
   if (direction) params.set('direction', direction);
   const {report, error} = useAnalyticsReport('/api/reports/calls?' + params, revision);
   if (error) return <div className="analytics-error" role="alert">{error}</div>;
@@ -40,6 +41,10 @@ export function CallsReport({from, to, revision, onDeal, onEntity}) {
   const max = Math.max(1, ...rows.map(value));
   const open = target => { if (target.kind === 'deal') onDeal(target.id); else if (target.kind === 'contact' || target.kind === 'company') onEntity(target.kind, target.id); };
   return <>
+    <div className="sales-controls">
+      <select aria-label="Сотрудник" value={employee} onChange={e=>{setEmployee(e.target.value);setPage(0)}}><option value="">Все сотрудники</option><option value="none">Без сотрудника</option>{users.map(u=><option key={u.id} value={u.id}>{u.name}</option>)}</select>
+      <select aria-label="Результат" value={result} onChange={e=>{setResult(e.target.value);setPage(0)}}><option value="">Все результаты</option>{report.results.map(r=><option key={r} value={r}>{r}</option>)}</select>
+    </div>
     <div className="analytics-section-heading"><h2>ЗВОНКИ</h2><span>Входящие и исходящие звонки сотрудников за период: из amoCRM, записанные в сделках и из Mango Office</span></div>
     <section className="analytics-white calls-chart">
       <div className="analytics-tabs"><div><span className="calls-legend"><i className="in"/>Входящие <i className="out"/>Исходящие</span></div><div>{[['count', 'По количеству'], ['seconds', 'По длительности']].map(([key, label]) => <button key={key} className={basis === key ? 'active' : ''} onClick={() => setBasis(key)}>{label}</button>)}</div></div>
@@ -52,7 +57,7 @@ export function CallsReport({from, to, revision, onDeal, onEntity}) {
         </div>;
       })}
     </section>
-    <div className="analytics-section-heading second"><h2>НЕДАВНИЕ ЗВОНКИ</h2><div className="analytics-tabs calls-filter">{[['', 'Все'], ['incoming', 'Входящие'], ['outgoing', 'Исходящие']].map(([key, label]) => <button key={key} className={direction === key ? 'active' : ''} onClick={() => setDirection(key)}>{label}</button>)}</div></div>
+    <div className="analytics-section-heading second"><h2>НЕДАВНИЕ ЗВОНКИ</h2><div className="analytics-tabs calls-filter">{[['', 'Все'], ['incoming', 'Входящие'], ['outgoing', 'Исходящие']].map(([key, label]) => <button key={key} className={direction === key ? 'active' : ''} onClick={() => {setDirection(key);setPage(0)}}>{label}</button>)}</div></div>
     <section className="analytics-white calls-table">
       <div className="calls-head"><span>ДАТА ЗВОНКА</span><span>СОБЫТИЕ</span><span>РЕЗУЛЬТАТ</span><span>ДЛИТ.</span></div>
       {report.recent.map(call => <div className="calls-line" key={call.key}>
@@ -61,6 +66,7 @@ export function CallsReport({from, to, revision, onDeal, onEntity}) {
         <span className="calls-result">{call.result || (call.direction === 'incoming' ? 'входящий' : 'исходящий')}{call.recording && (call.recording.startsWith('/') ? <button className="calls-play" title="Прослушать" onClick={() => setPlaying(playing === call.key ? '' : call.key)}><Play size={13}/></button> : <a className="calls-play" href={call.recording} target="_blank" rel="noreferrer" title="Запись разговора"><Download size={13}/></a>)}{playing === call.key && <audio src={appPath(call.recording)} controls autoPlay/>}</span>
         <span>{call.seconds ? short(call.seconds) : '—'}</span>
       </div>)}
+      {(page>0||report.more)&&<div className="sales-controls"><button disabled={!page} onClick={()=>setPage(page-1)}>Назад</button>Страница {page+1}<button disabled={!report.more} onClick={()=>setPage(page+1)}>Далее</button></div>}
       {report.recent.length === 0 && <div className="analytics-empty">Звонков за период нет</div>}
     </section>
   </>;
