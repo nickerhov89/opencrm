@@ -41,6 +41,13 @@ test('первый вход, роли, сделка, задача и журна�
     await request('/users/'+member.id,'PATCH',{name:'Member Renamed',email:'member@example.test',role:'member'});
     await request('/login','POST',{email:'member@example.test',password:'member-password'});
     const personalFilter={preset:'open',name:'',owner:'',source:'',tag:'',stageIds:[],amountFrom:'',amountTo:'',createdFrom:'',createdTo:''};
+    const catalog={name:'Тарифы',columns:['Тариф','Цена'],rows:[['Первый','100']]};
+    const createdList=await request('/me/lists','POST',catalog);
+    assert.deepEqual((await request('/me/lists/'+createdList.id)).rows,catalog.rows);
+    const updatedList=await request('/me/lists','POST',{...catalog,...createdList,name:'Новые тарифы'});
+    await request('/me/lists','POST',{...catalog,...createdList},409);
+    await request('/me/lists/'+createdList.id+'?revision='+updatedList.revision,'DELETE');
+    assert.deepEqual(await request('/me/lists'),[]);
     const savedFilter=await request('/me/deal-filters','POST',{name:'Мои открытые',filter:personalFilter});
     assert.equal((await request('/me/deal-filters'))[0].name,'Мои открытые');
     const updatedFilter=await request('/me/deal-filters','POST',{name:'мои открытые',filter:{...personalFilter,preset:'mine'}});
@@ -391,6 +398,11 @@ test('первый вход, роли, сделка, задача и журна�
     assert.equal(result.custom_fields[0].value,'https://example.test/contract');
     assert.equal(JSON.parse((await request('/deals?pipeline_id='+pipeline.id))[0].custom_values)[dealField.id],'https://example.test/contract');
     assert.equal(result.attachments[0].filename,'brief.txt');
+    const pageWithFields=fieldRules=>request('/deal-pages','POST',{filter:{...personalFilter,preset:'',fieldRules},kind:'all',search:''});
+    const hasContract={field:String(dealField.id),mode:'equals',value:'https://example.test/contract'};
+    assert.ok((await pageWithFields([hasContract,{...hasContract,mode:'filled'}])).rows.some(r=>r.id===deal.id));
+    assert.equal((await pageWithFields([hasContract,{...hasContract,mode:'empty'}])).count,0);
+    assert.equal((await request('/files?sort=name&dir=asc')).items[0].filename,'brief.txt');
     const renamed='/attachments/'+attachment.id+'/name';
     await request(renamed,'PATCH',{filename:'brief.exe'},400);
     await request(renamed,'PATCH',{filename:'notes.txt'});
@@ -404,6 +416,7 @@ test('первый вход, роли, сделка, задача и журна�
       assert.equal(dialogs.items.length,direction==='incoming'?1:0);
     }
     assert.equal((await request('/dialogs?q=demo-channel')).items.length,1);
+    assert.equal((await request('/dialogs?source=amo&q=demo-channel')).items.length,0);
     assert.equal(result.notes[0].body,'Call next week');
     assert.ok(result.activity.some(a=>a.event.includes('Этап изменён')));
     assert.ok(result.activity.some(a=>a.event.includes('Созвонились и согласовали следующий шаг')));

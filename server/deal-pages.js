@@ -28,7 +28,14 @@ export async function dealPage(db,view,scope,uid,zone,body){
   if(f.tag&&['all','any'].includes(f.tagMode))add(tokens+(f.tagMode==='all'?' @> ':' && ')+'?::text[]',list(f.tag));
   else if(f.tag)add('position(lower(?) in lower(tags))>0',f.tag);
   if(f.excludeTags)add('NOT ('+tokens+' && ?::text[])',list(f.excludeTags));
-  if(f.field)add("trim(custom_values::jsonb->>?::text)<>'' AND position(lower(?) in lower(custom_values::jsonb->>?::text))>0",f.field,f.fieldValue||'',f.field);
+  for(const rule of [{field:f.field,mode:f.fieldMode,value:f.fieldValue},...(f.fieldRules||[])]){
+    if(!rule.field)continue;
+    const col="trim(coalesce(custom_values::jsonb->>?::text,''))";
+    if(rule.mode==='empty')add(col+"=''",rule.field);
+    else if(rule.mode==='filled')add(col+"<>''",rule.field);
+    else if(rule.mode==='equals')add("lower("+col+")=lower(?)",rule.field,rule.value?.trim()||'');
+    else add(col+"<>'' AND position(lower(?) in lower("+col+"))>0",rule.field,rule.value||'',rule.field);
+  }
   const columns=new Map(Object.entries({name:'name',company:'company_name',contact:'contact_name',stage:'stage_name',amount:'amount',owner:'owner_name',pipeline:'pipeline_name',created:'created_at',updated:'updated_at',source:'source',tags:'tags',loss_reason:'loss_reason',closed_at:'closed_at',next_task_at:'next_task_at'}));
   const field=/^field:([0-9]{1,15})$/.exec(sort?.key||'');
   const order=field?"custom_values::jsonb->>'"+field[1]+"'":columns.get(sort?.key)||'updated_at';

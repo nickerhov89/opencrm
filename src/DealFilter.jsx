@@ -3,7 +3,7 @@ import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'reac
 import {CalendarDays, RotateCcw, X} from 'lucide-react';
 import './deal-filter.css';
 
-export const emptyDealFilter={preset:'',name:'',owner:'',source:'',tag:'',tagMode:'',excludeTags:'',stageIds:[],amountFrom:'',amountTo:'',createdFrom:'',createdTo:'',field:'',fieldValue:'',closedFrom:'',closedTo:''};
+export const emptyDealFilter={preset:'',name:'',owner:'',source:'',tag:'',tagMode:'',excludeTags:'',stageIds:[],amountFrom:'',amountTo:'',createdFrom:'',createdTo:'',field:'',fieldValue:'',fieldMode:'',fieldRules:[],closedFrom:'',closedTo:''};
 
 export function matchDealFilter(deal,filter,tasks,currentUserId,now=Date.now()){
   const text=value=>String(value||'').toLocaleLowerCase('ru-RU');
@@ -14,10 +14,14 @@ export function matchDealFilter(deal,filter,tasks,currentUserId,now=Date.now()){
   if(splitTags(filter.excludeTags).some(t=>actual.has(t)))return false;
   if(wanted.length&&(filter.tagMode==='all'?!wanted.every(t=>actual.has(t)):filter.tagMode==='any'?!wanted.some(t=>actual.has(t)):!includes(deal.tags,filter.tag)))return false;
   if(filter.owner&&!String(filter.owner).split(',').includes(deal.owner_id==null?'none':String(deal.owner_id)))return false;
-  if(filter.field){
+  if(filter.field||filter.fieldRules?.length){
     let values={};
     try{values=JSON.parse(deal.custom_values||'{}')||{}}catch{}
-    if(!String(values[filter.field]||'').trim()||!includes(values[filter.field],filter.fieldValue))return false;
+    for(const rule of [{field:filter.field,value:filter.fieldValue,mode:filter.fieldMode},...(filter.fieldRules||[])]){
+      if(!rule.field)continue;
+      const text=String(values[rule.field]??'').trim();
+      if(rule.mode==='empty'?!!text:rule.mode==='filled'?!text:rule.mode==='equals'?text.toLowerCase()!==(rule.value||'').trim().toLowerCase():!text||!includes(text,rule.value||''))return false;
+    }
   }
   if(filter.closedFrom||filter.closedTo){
     const closed=accountDateTimeInput(deal.closed_at).slice(0,10);
@@ -56,6 +60,19 @@ export default function DealFilter({fields,filter,stages,users,deals,savedFilter
     return <label key={id}><input type="checkbox" checked={chosen.includes(id)} onChange={e=>set('owner',(e.target.checked?[...chosen,id]:chosen.filter(x=>x!==id)).join(','))}/>{user.name}</label>
   })}</fieldset>
   <label>Дата закрытия<div className="filter-amount-pair"><input aria-label="Закрыта с" type="date" value={draft.closedFrom||''} onChange={e=>set('closedFrom',e.target.value)}/><span>—</span><input aria-label="Закрыта до" type="date" value={draft.closedTo||''} onChange={e=>set('closedTo',e.target.value)}/></div></label>
-  <label>Поле сделки<select value={draft.field||''} onChange={e=>setDraft({...draft,field:e.target.value,fieldValue:''})}><option value="">Все поля</option>{fields.filter(f=>f.entity_type==='deal').map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
-  {draft.field&&<label>Значение содержит<input value={draft.fieldValue||''} onChange={e=>set('fieldValue',e.target.value)}/></label>}<label>Бюджет, ₽<div className="filter-amount-pair"><input type="number" min="0" value={draft.amountFrom} onChange={e=>set('amountFrom',e.target.value)} placeholder="от"/><span>—</span><input type="number" min="0" value={draft.amountTo} onChange={e=>set('amountTo',e.target.value)} placeholder="до"/></div></label></div><div className="deal-filter-tags"><h3>ТЕГИ</h3><select value={draft.tagMode||''} aria-label="Условие тегов" onChange={e=>set('tagMode',e.target.value)}><option value="">Часть названия</option><option value="all">Все теги (И)</option><option value="any">Любой тег (ИЛИ)</option></select><input placeholder="Исключить теги через запятую" value={draft.excludeTags||''} onChange={e=>set('excludeTags',e.target.value)}/><input value={draft.tag} onChange={e=>set('tag',e.target.value)} placeholder={draft.tagMode?'Теги через запятую':'Найти тег'}/>{tags.length?<div className="deal-filter-tag-list">{tags.filter(([tag])=>draft.tagMode||!draft.tag||tag.toLocaleLowerCase('ru').includes(draft.tag.toLocaleLowerCase('ru'))).map(([tag,count])=><button key={tag} onClick={()=>set('tag',draft.tagMode?[...new Set([...draft.tag.split(',').map(v=>v.trim()).filter(Boolean),tag])].join(', '):tag)}><span>{tag}</span><small>{count}</small></button>)}</div>:<p>Тегов пока нет</p>}</div></div><footer className="deal-filter-actions"><button onClick={()=>{setDraft(emptyDealFilter);onReset()}}><RotateCcw size={14}/> Сбросить</button><button className="deal-filter-close" onClick={onClose}><X size={15}/> Закрыть</button><button className="blue-btn" onClick={()=>onApply(draft)}>Применить</button></footer></section></>;
+  {[{field:draft.field||'',value:draft.fieldValue||'',mode:draft.fieldMode||'contains'},...(draft.fieldRules||[])].map((rule,i)=>{
+    const update=patch=>{
+      const next={...rule,...patch};
+      if(!i)setDraft({...draft,field:next.field,fieldMode:next.field?next.mode:'',fieldValue:next.value});
+      else set('fieldRules',draft.fieldRules.map((r,n)=>n===i-1?next:r));
+    };
+    return <React.Fragment key={i}>
+      <label>Поле сделки {i+1}<select value={rule.field} onChange={e=>update({field:e.target.value,value:''})}><option value="">Все поля</option>{fields.filter(f=>f.entity_type==='deal').map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
+      {rule.field&&<label>Условие<select value={rule.mode} onChange={e=>update({mode:e.target.value,value:''})}><option value="contains">Содержит</option><option value="equals">Равно</option><option value="empty">Не заполнено</option><option value="filled">Заполнено</option></select></label>}
+      {rule.field&&['contains','equals'].includes(rule.mode)&&<label>Значение<input maxLength={255} value={rule.value} onChange={e=>update({value:e.target.value})}/></label>}
+      {i>0&&<button type="button" onClick={()=>set('fieldRules',draft.fieldRules.filter((_,n)=>n!==i-1))}>Удалить условие</button>}
+    </React.Fragment>
+  })}
+  {(draft.fieldRules||[]).length<9&&<button type="button" onClick={()=>set('fieldRules',[...(draft.fieldRules||[]),{field:'',mode:'contains',value:''}])}>+ Ещё поле</button>}
+  <label>Бюджет, ₽<div className="filter-amount-pair"><input type="number" min="0" value={draft.amountFrom} onChange={e=>set('amountFrom',e.target.value)} placeholder="от"/><span>—</span><input type="number" min="0" value={draft.amountTo} onChange={e=>set('amountTo',e.target.value)} placeholder="до"/></div></label></div><div className="deal-filter-tags"><h3>ТЕГИ</h3><select value={draft.tagMode||''} aria-label="Условие тегов" onChange={e=>set('tagMode',e.target.value)}><option value="">Часть названия</option><option value="all">Все теги (И)</option><option value="any">Любой тег (ИЛИ)</option></select><input placeholder="Исключить теги через запятую" value={draft.excludeTags||''} onChange={e=>set('excludeTags',e.target.value)}/><input value={draft.tag} onChange={e=>set('tag',e.target.value)} placeholder={draft.tagMode?'Теги через запятую':'Найти тег'}/>{tags.length?<div className="deal-filter-tag-list">{tags.filter(([tag])=>draft.tagMode||!draft.tag||tag.toLocaleLowerCase('ru').includes(draft.tag.toLocaleLowerCase('ru'))).map(([tag,count])=><button key={tag} onClick={()=>set('tag',draft.tagMode?[...new Set([...draft.tag.split(',').map(v=>v.trim()).filter(Boolean),tag])].join(', '):tag)}><span>{tag}</span><small>{count}</small></button>)}</div>:<p>Тегов пока нет</p>}</div></div><footer className="deal-filter-actions"><button onClick={()=>{setDraft(emptyDealFilter);onReset()}}><RotateCcw size={14}/> Сбросить</button><button className="deal-filter-close" onClick={onClose}><X size={15}/> Закрыть</button><button className="blue-btn" onClick={()=>onApply(draft)}>Применить</button></footer></section></>;
 }

@@ -95,6 +95,14 @@ test('CRM parity: profiles, scoped linked history, conversations, attachments, t
  await call('/me/avatar','PUT',{content:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>').toString('base64')},400);
  await call('/automation-rules','POST',{name:'Чужое поле',pipeline_id:pipeline.id,event:'deal.created',conditions:[{field:'field:999999',op:'eq',value:'x'}],actions:[{type:'add_note',text:'Проверка'}]},400);
  const {processAutomations,enqueueStageAutomation}=await import('../server/automations.js');
+ const draftRule={name:'Проверка импорта',pipeline_id:pipeline.id,event:'deal.created',enabled:true,delay_minutes:15,actions:[{type:'add_note',text:'Черновик'}]};
+ const importRules=(rules,apply,status=200)=>call('/automation-rules/import','POST',{rules,apply},status);
+ await importRules([draftRule],false);
+ await importRules([draftRule,draftRule],true,400);
+ await importRules([draftRule],true);
+ const imported=(await call('/automation-rules')).rules.find(r=>r.name===draftRule.name);
+ assert.equal(imported.enabled,false);
+ assert.equal(imported.delay_minutes,15);
  const rule=await call('/automation-rules','POST',{name:'Пилот робота',pipeline_id:pipeline.id,event:'deal.created',conditions:[],actions:[{type:'add_note',text:'Проверка {{name}}'},{type:'create_task',text:'Позвонить',days:1},{type:'set_field',field:'source',value:'Робот'},{type:'create_followup_deal',text:'Продолжение {{id}}',stage_id:active[1].id}]});
  const robotDeal=await makeDeal(admin.id);await enqueueStageAutomation(db,robotDeal.id);
  assert.equal(Number((await db.prepare('SELECT COUNT(*) n FROM automation_runs WHERE rule_id=?').get(rule.id)).n),1);

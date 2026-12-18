@@ -20,7 +20,9 @@ export function validateRule(body){
   if(action.type==='set_field'&&(!['source','tags','amount'].includes(action.field)||!['string','number'].includes(typeof action.value)||String(action.value).length>1000||action.field==='amount'&&(!Number.isSafeInteger(Number(action.value))||Number(action.value)<0)))fail('Поле: источник, теги или неотрицательный бюджет');
   if(action.type==='create_followup_deal'&&(!Number.isSafeInteger(Number(action.stage_id))||Number(action.stage_id)<1))fail('Выберите этап повторной сделки');
  }
- return {name:body.name.trim(),event:body.event,conditions,actions:body.actions,enabled:body.enabled!==false,stage_id:body.stage_id?Number(body.stage_id):null};
+ const delay=Number(body.delay_minutes??0);
+ if(!Number.isInteger(delay)||delay<0||delay>525600)fail('Задержка от 0 до 525600 минут');
+ return {delay_minutes:delay,name:body.name.trim(),event:body.event,conditions,actions:body.actions,enabled:body.enabled!==false,stage_id:body.stage_id?Number(body.stage_id):null};
 }
 export async function matching(db,rule,deal){
  for(const item of parse(rule.conditions_json)){
@@ -32,7 +34,7 @@ export async function enqueueAutomation(db,dealId,event,eventKey){
  if(!automationEnabled())return 0;
  const deal=await db.prepare('SELECT d.*,s.pipeline_id FROM deals d JOIN stages s ON s.id=d.stage_id WHERE d.id=? AND d.deleted_at IS NULL').get(dealId);if(!deal)return 0;let count=0;
  const rules=await db.prepare('SELECT * FROM automation_rules WHERE enabled=1 AND pipeline_id=? AND event=? AND (stage_id IS NULL OR stage_id=?)').all(deal.pipeline_id,event,deal.stage_id);
- for(const rule of rules){if(!await matching(db,rule,deal))continue;count+=(await db.prepare('INSERT INTO automation_runs(rule_id,rule_version,event_key,deal_id,actions_json,next_attempt_at) VALUES (?,?,?,?,?,?) ON CONFLICT(rule_id,rule_version,event_key) DO NOTHING').run(rule.id,rule.version,eventKey,deal.id,rule.actions_json,Date.now()+2000)).changes}return count;
+ for(const rule of rules){if(!await matching(db,rule,deal))continue;count+=(await db.prepare('INSERT INTO automation_runs(rule_id,rule_version,event_key,deal_id,actions_json,next_attempt_at) VALUES (?,?,?,?,?,?) ON CONFLICT(rule_id,rule_version,event_key) DO NOTHING').run(rule.id,rule.version,eventKey,deal.id,rule.actions_json,Date.now()+Math.max(2000,rule.delay_minutes*60000))).changes}return count;
 }
 export async function enqueueStageAutomation(db,dealId){
  const change=await db.prepare('SELECT id,from_stage_id FROM deal_stage_changes WHERE deal_id=? ORDER BY id DESC LIMIT 1').get(dealId);
@@ -61,9 +63,12 @@ export async function processAutomations(db,{now=Date.now,limit=100}={}){
   let claimed;
   try{
    const worked=await db.transaction(async()=>{
-    const job=await db.prepare("SELECT j.*,r.enabled FROM automation_runs j JOIN automation_rules r ON r.id=j.rule_id WHERE j.status='pending' AND j.next_attempt_at<=? AND NOT EXISTS(SELECT 1 FROM deal_distribution_queue q WHERE q.deal_id=j.deal_id) ORDER BY j.id FOR UPDATE OF j SKIP LOCKED LIMIT 1").get(now());if(!job)return false;claimed={id:job.id,index:job.next_action};
+    const job=await db.prepare("SELECT j.*,r.enabled,r.delay_minutes,r.version live_version FROM automation_runs j JOIN automation_rules r ON r.id=j.rule_id WHERE j.status='pending' AND j.next_attempt_at<=? AND NOT EXISTS(SELECT 1 FROM deal_distribution_queue q WHERE q.deal_id=j.deal_id) ORDER BY j.id FOR UPDATE OF j SKIP LOCKED LIMIT 1").get(now());if(!job)return false;claimed={id:job.id,index:job.next_action};
     const deal=await db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(job.deal_id);
-    if(!job.enabled||!deal){await db.prepare("UPDATE automation_runs SET status='cancelled' WHERE id=?").run(job.id);return true}
+    const delayedRule=job.delay_minutes&&job.next_action===0?await db.prepare('SELECT * FROM automation_rules WHERE id=?').get(job.rule_id):null;
+    const stillMatches=!delayedRule||deal&&(!delayedRule.stage_id||delayedRule.stage_id===deal.stage_id)&&
+      await db.prepare('SELECT id FROM stages WHERE id=? AND pipeline_id=?').get(deal.stage_id,delayedRule.pipeline_id)&&await matching(db,delayedRule,deal);
+    if(!job.enabled||!deal||!stillMatches||job.next_action===0&&job.live_version!==job.rule_version){await db.prepare("UPDATE automation_runs SET status='cancelled' WHERE id=?").run(job.id);return true}
     const plan=parse(job.actions_json),results=parse(job.result_json);
     // Action and checkpoint share a transaction: a crash cannot commit only one of them.
     const action=plan[job.next_action];
@@ -87,14 +92,37 @@ export function registerAutomations(app,db,{auth,admin,audit}){
   })();await audit(req,'automation.legacy_migrated',{details:'Правил: '+migrated});res.json({migrated});
  }));
  app.get('/api/automation-rules',auth,admin,route(async(req,res)=>res.json({enabled:automationEnabled(),rules:(await db.prepare('SELECT * FROM automation_rules ORDER BY id').all()).map(view)})));
- const save=async(req,res)=>{
-  const rule=validateRule(req.body),pid=Number(req.body.pipeline_id);if(!await db.prepare('SELECT id FROM pipelines WHERE id=?').get(pid))fail('Воронка не найдена');
+ const checked=async body=>{
+  const rule=validateRule(body),pid=Number(body.pipeline_id);if(!Number.isSafeInteger(pid)||pid<1||!await db.prepare('SELECT id FROM pipelines WHERE id=?').get(pid))fail('Воронка не найдена');
   if(rule.stage_id&&!await db.prepare('SELECT id FROM stages WHERE id=? AND pipeline_id=?').get(rule.stage_id,pid))fail('Этап не принадлежит воронке');
   for(const condition of rule.conditions)if(condition.field.startsWith('field:')&&!await db.prepare("SELECT id FROM custom_fields WHERE id=? AND entity_type='deal'").get(Number(condition.field.slice(6))))fail('Поле условия сделки не найдено');
   for(const action of rule.actions){if(action.owner_id&&!await db.prepare('SELECT id FROM users WHERE id=? AND disabled_at IS NULL').get(Number(action.owner_id)))fail('Ответственный недоступен');if(action.type==='create_followup_deal'&&!await db.prepare("SELECT id FROM stages WHERE id=? AND kind='active'").get(Number(action.stage_id)))fail('Этап повторной сделки недоступен')}
+  return {rule,pid};
+ };
+ const insert=async(rule,pid,uid)=>(await db.prepare('INSERT INTO automation_rules(name,pipeline_id,stage_id,event,conditions_json,actions_json,enabled,created_by,delay_minutes) VALUES (?,?,?,?,?,?,?,?,?)').run(rule.name,pid,rule.stage_id,rule.event,JSON.stringify(rule.conditions),JSON.stringify(rule.actions),rule.enabled?1:0,uid,rule.delay_minutes)).lastInsertRowid;
+ app.post('/api/automation-rules/import',auth,admin,route(async(req,res)=>{
+  const batch=req.body?.rules;
+  if(!Array.isArray(batch)||!batch.length||batch.length>100)fail('Выберите от 1 до 100 правил');
+  const names=await db.transaction(async()=>{
+   const seen=new Set(),result=[];
+   for(const item of batch){
+    const {rule,pid}=await checked({...item,enabled:false});
+    const key=pid+':'+rule.name.toLowerCase();
+    if(seen.has(key)||await db.prepare('SELECT id FROM automation_rules WHERE pipeline_id=? AND lower(name)=lower(?)').get(pid,rule.name))fail('Повтор названия в воронке — '+rule.name);
+    seen.add(key);
+    if(req.body.apply===true)await insert(rule,pid,req.user.id);
+    result.push(rule.name);
+   }
+   return result;
+  })();
+  if(req.body.apply===true)await audit(req,'automation.imported',{details:'Выключенных правил — '+names.length});
+  res.json({names});
+ }));
+ const save=async(req,res)=>{
+  const {rule,pid}=await checked(req.body);
   let id=Number(req.params.id);
-  if(id){if(!await db.prepare('SELECT id FROM automation_rules WHERE id=?').get(id))return res.status(404).json({error:'Правило не найдено'});await db.prepare('UPDATE automation_rules SET name=?,pipeline_id=?,stage_id=?,event=?,conditions_json=?,actions_json=?,enabled=?,version=version+1 WHERE id=?').run(rule.name,pid,rule.stage_id,rule.event,JSON.stringify(rule.conditions),JSON.stringify(rule.actions),rule.enabled?1:0,id)}
-  else id=(await db.prepare('INSERT INTO automation_rules(name,pipeline_id,stage_id,event,conditions_json,actions_json,enabled,created_by) VALUES (?,?,?,?,?,?,?,?)').run(rule.name,pid,rule.stage_id,rule.event,JSON.stringify(rule.conditions),JSON.stringify(rule.actions),rule.enabled?1:0,req.user.id)).lastInsertRowid;
+  if(id){if(!await db.prepare('SELECT id FROM automation_rules WHERE id=?').get(id))return res.status(404).json({error:'Правило не найдено'});await db.prepare('UPDATE automation_rules SET name=?,pipeline_id=?,stage_id=?,event=?,conditions_json=?,actions_json=?,enabled=?,delay_minutes=?,version=version+1 WHERE id=?').run(rule.name,pid,rule.stage_id,rule.event,JSON.stringify(rule.conditions),JSON.stringify(rule.actions),rule.enabled?1:0,rule.delay_minutes,id)}
+  else id=await insert(rule,pid,req.user.id);
   await audit(req,'automation.saved',{target:'automation:'+id});res.json(view(await db.prepare('SELECT * FROM automation_rules WHERE id=?').get(id)));
  };
  app.post('/api/automation-rules',auth,admin,route(save));app.put('/api/automation-rules/:id',auth,admin,route(save));

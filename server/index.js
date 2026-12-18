@@ -398,10 +398,10 @@ app.put('/api/pipelines/:id/card-layout',auth,admin,async (req,res)=>{
   await db.prepare('INSERT INTO deal_card_layouts (pipeline_id,fields_json,show_avatar) VALUES (?,?,?) ON CONFLICT(pipeline_id) DO UPDATE SET fields_json=excluded.fields_json,show_avatar=excluded.show_avatar').run(id,JSON.stringify(fields),showAvatar?1:0);
   res.json({pipeline_id:id,fields,show_avatar:showAvatar});
 });
-const additionalFilterKeys=['tagMode','excludeTags','field','fieldValue','closedFrom','closedTo'];
+const additionalFilterKeys=['fieldMode','tagMode','excludeTags','field','fieldValue','closedFrom','closedTo'];
 const dealFilterKeys=['preset','name','owner','source','tag','stageIds','amountFrom','amountTo','createdFrom','createdTo'];
 const validDealFilter=input=>{
-  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(key=>!dealFilterKeys.includes(key)&&!additionalFilterKeys.includes(key)))return false;
+  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(key=>key!=='fieldRules'&&!dealFilterKeys.includes(key)&&!additionalFilterKeys.includes(key)))return false;
   const scalar=key=>typeof input[key]==='string'&&input[key].length<=255;
   if(dealFilterKeys.filter(key=>key!=='stageIds').some(key=>!scalar(key)))return false;
   if(!['','open','mine','won','lost','noTasks','overdue'].includes(input.preset))return false;
@@ -409,10 +409,44 @@ const validDealFilter=input=>{
   if(input.owner&&input.owner.split(',').some(id=>id!=='none'&&!int(id)))return false;
   if(additionalFilterKeys.some(key=>input[key]!=null&&!scalar(key)))return false;
   if(input.field&&!int(input.field))return false;
+  if(input.fieldMode&&!['empty','filled','contains','equals'].includes(input.fieldMode))return false;
+  if(input.fieldRules!==undefined&&(!Array.isArray(input.fieldRules)||input.fieldRules.length>9||input.fieldRules.some(r=>
+    !r||typeof r.field!=='string'||(r.field&&!int(r.field))||!['contains','equals','empty','filled'].includes(r.mode)||
+    typeof r.value!=='string'||r.value.length>255||Object.keys(r).some(k=>!['field','mode','value'].includes(k)))))return false;
   if(['closedFrom','closedTo'].some(k=>input[k]&&!/^\d{4}-\d{2}-\d{2}$/.test(input[k])))return false;
   if(['amountFrom','amountTo'].some(key=>input[key]!==''&&(amount(input[key])===null||Number(input[key])>1e12)))return false;
   return ['createdFrom','createdTo'].every(key=>input[key]===''||/^\d{4}-\d{2}-\d{2}$/.test(input[key]));
 };
+app.get('/api/me/lists',auth,async(req,res)=>{
+  res.json(await db.prepare('SELECT id,name,revision FROM personal_lists WHERE user_id=? ORDER BY lower(name)').all(req.user.id));
+});
+app.get('/api/me/lists/:id',auth,async(req,res)=>{
+  const row=await db.prepare('SELECT id,name,revision,data_json FROM personal_lists WHERE user_id=? AND id=?').get(req.user.id,int(req.params.id));
+  if(!row)return fail(res,404,'Список не найден');
+  const {data_json,...info}=row;
+  res.json({...info,...JSON.parse(data_json)});
+});
+app.post('/api/me/lists',auth,async(req,res)=>{
+  const {id,revision,name,columns,rows}=req.body||{};
+  const title=v=>typeof v==='string'&&v.trim()&&v.length<=80;
+  if(!title(name)||!Array.isArray(columns)||!columns.length||columns.length>20||!columns.every(title)||
+    new Set(columns.map(c=>c.trim().toLowerCase())).size!==columns.length||
+    !Array.isArray(rows)||rows.length>1000||rows.some(r=>!Array.isArray(r)||r.length!==columns.length||
+      r.some(v=>typeof v!=='string'||v.length>2000)||!r[0].trim()))return fail(res,400,'Проверьте название, уникальность столбцов и первую ячейку каждой строки');
+  const json=JSON.stringify({columns:columns.map(c=>c.trim()),rows});
+  try{
+    const row=id==null
+      ?await db.prepare('INSERT INTO personal_lists(user_id,name,data_json) VALUES (?,?,?) RETURNING id,revision').get(req.user.id,name.trim(),json)
+      :await db.prepare('UPDATE personal_lists SET name=?,data_json=?,revision=revision+1 WHERE user_id=? AND id=? AND revision=? RETURNING id,revision').get(name.trim(),json,req.user.id,int(id),int(revision));
+    if(!row)return fail(res,409,'Список изменился. Обновите страницу перед сохранением');
+    res.json(row);
+  }catch(e){if(e.code==='23505')return fail(res,409,'Список с таким названием уже существует');throw e}
+});
+app.delete('/api/me/lists/:id',auth,async(req,res)=>{
+  const result=await db.prepare('DELETE FROM personal_lists WHERE user_id=? AND id=? AND revision=?').run(req.user.id,int(req.params.id),int(req.query.revision));
+  if(!result.changes)return fail(res,409,'Обновите список перед удалением');
+  res.json({ok:true});
+});
 app.get('/api/me/deal-filters',auth,async (req,res)=>res.json((await db.prepare('SELECT id,name,filter_json,created_at FROM deal_saved_filters WHERE user_id=? ORDER BY name COLLATE NOCASE,id').all(req.user.id)).map(({filter_json,...row})=>({...row,filter:JSON.parse(filter_json)}))));
 app.post('/api/me/deal-filters',auth,async (req,res)=>{
   const name=value(req.body.name,80),filter=req.body.filter;
@@ -669,19 +703,27 @@ const attachmentQuota=async (userId,size)=>{
 app.get('/api/dialogs',auth,async(req,res)=>{
   const access=req.access.sql('deal','read','d');
   const args=[...access.params],conditions=[];
+  if(['amo','local'].includes(req.query.source)){conditions.push('source=?');args.push(req.query.source)}
   if(req.query.mine==='1'){conditions.push('owner_id=?');args.push(req.user.id)}
   if(req.query.waiting==='1')conditions.push("direction='incoming'");
   if(value(req.query.q,120)){conditions.push("position(lower(?) in lower(concat_ws(' ',name,channel,body)))>0");args.push(value(req.query.q,120))}
   const page=Math.max(0,Math.min(int(req.query.page)||0,100000));
-  const rows=await db.prepare(`WITH ranked AS (
-    SELECT m.id,m.deal_id,d.name,d.owner_id,u.name owner,m.direction,m.created_at,
+  const rows=await db.prepare(`WITH messages AS (
+    SELECT id,deal_id,direction,created_at,subject,body,'local' AS source
+    FROM deal_communications WHERE kind='message'
+    UNION ALL
+    SELECT id,deal_id,CASE WHEN event='Входящее сообщение в чате' THEN 'incoming' ELSE 'outgoing' END,
+      created_at,'amoCRM · чат',NULL,'amo'
+    FROM activity WHERE amo_event_id IS NOT NULL AND event IN ('Входящее сообщение в чате','Исходящее сообщение в чате')
+  ), ranked AS (
+    SELECT m.id,m.source,m.deal_id,d.name,d.owner_id,u.name owner,m.direction,m.created_at,
       coalesce(nullif(trim(m.subject),''),'Сообщение') channel,m.body,
-      row_number() OVER(PARTITION BY m.deal_id,coalesce(nullif(trim(m.subject),''),'Сообщение') ORDER BY sqlite_ts(m.created_at) DESC,m.id DESC) position_no
-    FROM deal_communications m JOIN deals d ON d.id=m.deal_id LEFT JOIN users u ON u.id=d.owner_id
-    WHERE d.deleted_at IS NULL AND m.kind='message' AND (${access.sql})
-  ) SELECT id,deal_id,name,owner,channel,direction,created_at,left(body,350) preview
+      row_number() OVER(PARTITION BY m.deal_id,m.source,coalesce(nullif(trim(m.subject),''),'Сообщение') ORDER BY sqlite_ts(m.created_at) DESC,m.id DESC) position_no
+    FROM messages m JOIN deals d ON d.id=m.deal_id LEFT JOIN users u ON u.id=d.owner_id
+    WHERE d.deleted_at IS NULL AND (${access.sql})
+  ) SELECT id,source,deal_id,name,owner,channel,direction,created_at,left(body,350) preview
     FROM ranked WHERE position_no=1 ${conditions.map(c=>' AND '+c).join('')}
-    ORDER BY sqlite_ts(created_at) DESC,id DESC LIMIT 51 OFFSET ?`).all(...args,page*50);
+    ORDER BY sqlite_ts(created_at) DESC,id DESC,source LIMIT 51 OFFSET ?`).all(...args,page*50);
   res.json({items:rows.slice(0,50),more:rows.length>50});
 });
 app.patch('/api/attachments/:id/name',auth,async(req,res)=>{
@@ -702,7 +744,9 @@ app.get('/api/files',auth,async (req,res)=>{
   const from=`FROM attachments a LEFT JOIN users u ON u.id=a.user_id LEFT JOIN deals d ON a.entity_type='deal' AND d.id=a.entity_id LEFT JOIN contacts c ON a.entity_type='contact' AND c.id=a.entity_id LEFT JOIN companies co ON a.entity_type='company' AND co.id=a.entity_id LEFT JOIN users o ON o.id=COALESCE(d.owner_id,c.owner_id,co.owner_id) WHERE ((a.entity_type='deal' AND d.deleted_at IS NULL AND d.id IS NOT NULL AND (${fileDeal.sql})) OR (a.entity_type='contact' AND c.deleted_at IS NULL AND c.id IS NOT NULL AND (${fileContact.sql})) OR (a.entity_type='company' AND co.deleted_at IS NULL AND co.id IS NOT NULL AND (${fileCompany.sql}))) AND (?='all' OR a.entity_type=?) AND (lower(a.filename) LIKE ? OR lower(COALESCE(d.name,c.name,co.name,'')) LIKE ?)`;
   const params=[...fileDeal.params,...fileContact.params,...fileCompany.params,kind,kind,`%${q}%`,`%${q}%`];
   const {n:total,bytes}=await db.prepare(`SELECT COUNT(*) n,COALESCE(SUM(a.byte_size),0) bytes ${from}`).get(...params);
-  const items=await db.prepare(`SELECT a.id,a.filename,a.mime_type,a.byte_size,a.created_at,a.entity_type,a.entity_id,a.user_id,d.stage_id,COALESCE(d.owner_id,c.owner_id,co.owner_id) owner_id,o.group_id,u.name author,COALESCE(d.name,c.name,co.name) entity_name ${from} ORDER BY a.id DESC LIMIT ? OFFSET ?`).all(...params,size,(page-1)*size);
+  const order=new Map([['name','lower(a.filename)'],['size','a.byte_size'],['owner','lower(u.name)'],['record','lower(COALESCE(d.name,c.name,co.name))'],['date','sqlite_ts(a.created_at)']]).get(req.query.sort)||'a.id';
+  const dir=req.query.dir==='asc'?'ASC':'DESC';
+  const items=await db.prepare(`SELECT a.id,a.filename,a.mime_type,a.byte_size,a.created_at,a.entity_type,a.entity_id,a.user_id,d.stage_id,COALESCE(d.owner_id,c.owner_id,co.owner_id) owner_id,o.group_id,u.name author,COALESCE(d.name,c.name,co.name) entity_name ${from} ORDER BY ${order} ${dir} NULLS LAST,a.id DESC LIMIT ? OFFSET ?`).all(...params,size,(page-1)*size);
   for(const item of items){
     item.canRename=(req.user.role==='admin'||item.user_id===req.user.id)&&req.access.canFile('upload',item.entity_type,{ownerId:item.owner_id,ownerGroupId:item.group_id,stageId:item.stage_id});
     delete item.user_id;delete item.owner_id;delete item.stage_id;delete item.group_id;
