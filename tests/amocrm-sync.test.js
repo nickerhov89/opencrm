@@ -75,11 +75,23 @@ test('amoCRM sync: dry run, copy to OpenCRM by state, conflicts, deletion', asyn
       events_history: [{id: 'ev1', type: 'lead_added', entity_type: 'lead', entity_id: 21000002, created_by: 9002, created_at: t('2026-11-23T17:01:00Z'), value_before: [], value_after: []}]
     };
 
+    const updatedStage = dump.pipelines[0]._embedded.statuses.find(item => item.id === 5003);
+    updatedStage.name = 'Новая квалификация';
+    updatedStage.color = '#abcdef';
+    updatedStage.sort = 15;
+    state.changes.events_history.push({
+      id: 'stage-change', type: 'lead_status_changed', entity_type: 'lead', entity_id: changedLead.id,
+      created_by: 9002, created_at: changedLead.updated_at,
+      value_before: [{lead_status: {id: 5002, pipeline_id: 7001}}],
+      value_after: [{lead_status: {id: 5003, pipeline_id: 7001}}]
+    });
+
     // dry_run: only the log; repeated reads of the same changes are not logged again.
     const dry = await runSyncCycle(db, client, config('dry_run'), {log: () => {}});
     assert.deepEqual([dry.created, dry.updated, dry.notes], [1, 1, 1]);
     assert.equal((await deal(21000001)).name, 'Сайт для Ромашки', 'dry run changes nothing');
     assert.equal(await deal(21000002), undefined);
+    assert.equal((await db.query('SELECT color FROM stages WHERE id=5003')).rows[0].color, '#99ccff');
     const plan = (await syncLog(db, {action: 'update'})).items;
     assert.equal(plan.length, 1);
     assert.equal(plan[0].dry_run, true);
@@ -105,6 +117,27 @@ test('amoCRM sync: dry run, copy to OpenCRM by state, conflicts, deletion', asyn
     const repeat = await runSyncCycle(db, client, config('amo_to_opencrm'), {log: () => {}});
     assert.deepEqual([repeat.created, repeat.updated, repeat.notes, repeat.conflicts], [0, 0, 0, 0], 'a record read again matches its snapshot');
     assert.equal(Number((await db.query("SELECT COUNT(*) n FROM activity WHERE amo_event_id='ev1'")).rows[0].n), 1);
+
+    assert.deepEqual((await db.query('SELECT name,color FROM stages WHERE id=5003')).rows,
+      [{name: updatedStage.name, color: updatedStage.color}]);
+    assert.deepEqual((await db.query('SELECT external_event_id,changed_at,origin FROM deal_stage_changes WHERE deal_id=21000001 AND to_stage_id=5003')).rows,
+      [{external_event_id: 'amo:stage-change', changed_at: '2026-11-23 17:00:00', origin: 'amo'}]);
+
+    const workingOrder = await db.query("SELECT id FROM stages WHERE pipeline_id=7001 AND kind='active' ORDER BY sort_order");
+    assert.deepEqual(workingOrder.rows.map(row => Number(row.id)), [5001,5003,5002]);
+    updatedStage.sort = 30;
+
+    // An intermediate visit and a return between sync cycles must both survive a replay.
+    const stageEvent = (id, before, after, offset) => ({
+      id, entity_type: 'lead', type: 'lead_status_changed', entity_id: changedLead.id, created_by: 9002,
+      created_at: changedLead.updated_at + offset,
+      value_before: [{lead_status: {id: before, pipeline_id: 7001}}],
+      value_after: [{lead_status: {id: after, pipeline_id: 7001}}]
+    });
+    state.changes = {events_history: [stageEvent('return',5002,5003,30),stageEvent('intermediate',5003,5002,15)]};
+    for (let pass = 0; pass < 2; pass++) await runSyncCycle(db, client, config('amo_to_opencrm'));
+    const visits = await db.query("SELECT external_event_id FROM deal_stage_changes WHERE deal_id=21000001 AND origin='amo' ORDER BY changed_at");
+    assert.deepEqual(visits.rows.map(row => row.external_event_id), ['amo:stage-change','amo:intermediate','amo:return']);
 
     // Both sides changed the budget: amoCRM wins, the lost value goes to a note. Tags changed only here: kept.
     await db.query("UPDATE deals SET amount=999, tags='сайт, срочно' WHERE id=21000001");

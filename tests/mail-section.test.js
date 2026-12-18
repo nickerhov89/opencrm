@@ -76,6 +76,10 @@ test('mail section: folders, read marks, new letters and the «Сообщени�
     assert.deepEqual(new Set(inbox.map(item => item.subject)), new Set(['Счёт', 'Прочитанное', 'Рассылка']));
     assert.equal(inbox.find(item => item.subject === 'Прочитанное').read, true, 'the mailbox had it as \\Seen');
     assert.equal(inbox.find(item => item.subject === 'Счёт').deal_name, 'Сделка менеджера');
+    const copyId = inbox.find(item => item.subject === 'Счёт').id;
+    await db.query('UPDATE emails SET cc_json=$1 WHERE id=$2', [JSON.stringify([{address: 'copy@agency.test'}]),copyId]);
+    assert.deepEqual(await subjects('folder=inbox&q=copy%40agency.test'), ['Счёт']);
+    await db.query("UPDATE emails SET cc_json='[]' WHERE id=$1", [copyId]);
     assert.deepEqual(await subjects('folder=sent'), ['Re: Счёт']);
     assert.equal((await call('/api/mail/emails?folder=sent')).items[0].read, true, 'outgoing letters are never unread');
     assert.deepEqual(new Set(await subjects('folder=unread')), new Set(['Счёт', 'Рассылка']));

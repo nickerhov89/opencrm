@@ -4,13 +4,17 @@ import {CheckCircle2, Clock3, RotateCcw, Trash2, UserRound} from 'lucide-react';
 import {taskBoardSchedule} from './task-time.js';
 import './task-list.css';
 
-const types=['Связаться','Встреча','Письмо','Другое'];
+import {taskTypes as types} from './task-types.js';
 const localInput=accountDateTimeInput;
 
 export default function TaskList({tasks,state,setState,search,filter,users,currentUserId,onInspect,onDeal,onEntity,onBulk,canDelete,canEdit}){
   const [selected,setSelected]=useState([]),[action,setAction]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const [owner,setOwner]=useState(currentUserId),[type,setType]=useState('Связаться'),[date,setDate]=useState(localInput(new Date())),[duration,setDuration]=useState(30),[allDay,setAllDay]=useState(false),[result,setResult]=useState('');
   useEffect(()=>{setSelected([]);setAction('')},[state,search,filter]);
+  useEffect(()=>{
+    const visible=new Set(tasks.map(task=>task.id));
+    setSelected(ids=>ids.every(id=>visible.has(id))?ids:ids.filter(id=>visible.has(id)));
+  },[tasks]);
   const selectedSet=new Set(selected),allSelected=tasks.length>0&&tasks.every(task=>selectedSet.has(task.id));
   const toggle=id=>setSelected(current=>current.includes(id)?current.filter(value=>value!==id):[...current,id]);
   const pickAction=value=>{setAction(value);setResult('')};

@@ -800,7 +800,7 @@ export function registerMail(app, db, {auth, admin, audit, requirePermission, se
     else if (!['all','trash'].includes(folder)) bad('Неизвестная папка');
     if (req.query.mailbox_id) { where.push('e.mailbox_id=?'); params.push(Number(req.query.mailbox_id) || 0); }
     const q = clean(String(req.query.q || ''), 200).toLowerCase();
-    if (q) { where.push("(lower(e.subject) LIKE ? OR lower(e.from_address) LIKE ? OR lower(e.from_name) LIKE ? OR lower(e.to_json) LIKE ? OR lower(e.body) LIKE ?)"); const like = `%${q.replace(/[\\%_]/g, char => '\\' + char)}%`; params.push(like, like, like, like, like); }
+    if (q) { where.push("(lower(e.subject) LIKE ? OR lower(e.from_address) LIKE ? OR lower(e.from_name) LIKE ? OR lower(e.to_json) LIKE ? OR lower(e.cc_json) LIKE ? OR lower(e.body) LIKE ?)"); const like = `%${q.replace(/[\\%_]/g, char => '\\' + char)}%`; params.push(like, like, like, like, like, like); }
     const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 200), offset = Math.min(Math.max(Number(req.query.offset) || 0, 0), 100000);
     const rows = req.query.grouped==='1'
       ? await db.prepare(`WITH selected AS (SELECT e.*,m.email mailbox_email,u.name author,d.name deal_name,COUNT(*) OVER(PARTITION BY ${threadKey}) thread_count,COUNT(*) FILTER(WHERE e.read_at IS NULL AND e.direction='incoming') OVER(PARTITION BY ${threadKey}) thread_unread,ROW_NUMBER() OVER(PARTITION BY ${threadKey} ORDER BY e.sent_at DESC,e.id DESC) thread_row FROM emails e LEFT JOIN mailboxes m ON m.id=e.mailbox_id LEFT JOIN users u ON u.id=e.user_id LEFT JOIN deals d ON d.id=e.deal_id WHERE ${where.join(' AND ')}) SELECT * FROM selected WHERE thread_row=1 ORDER BY sent_at DESC,id DESC LIMIT ? OFFSET ?`).all(...params,limit+1,offset)
