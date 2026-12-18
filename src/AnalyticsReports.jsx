@@ -3,6 +3,7 @@ import React, {useEffect, useState} from 'react';
 import {ChevronLeft, ChevronRight, Download, Play, Settings2} from 'lucide-react';
 import './analytics-reports.css';
 import {appPath} from './app-base.js';
+import {useAnalyticsReport} from './useAnalyticsReport.js';
 
 const num = n => new Intl.NumberFormat('ru-RU').format(Number(n) || 0);
 const money = n => `${num(n)} ₽`;
@@ -28,13 +29,10 @@ async function load(path, options = {}) {
 
 // Analytics → Звонки: incoming and outgoing calls of each employee, and the latest calls.
 export function CallsReport({from, to, revision, onDeal, onEntity}) {
-  const [report, setReport] = useState(null), [error, setError] = useState(''), [basis, setBasis] = useState('count'), [direction, setDirection] = useState(''), [playing, setPlaying] = useState('');
-  useEffect(() => {
-    let alive = true;
-    setError('');
-    load(`/api/reports/calls?from=${from}&to=${to}${direction ? `&direction=${direction}` : ''}`).then(body => { if (alive) setReport(body); }).catch(e => { if (alive) setError(e.message); });
-    return () => { alive = false; };
-  }, [from, to, direction, revision]);
+  const [basis, setBasis] = useState('count'), [direction, setDirection] = useState(''), [playing, setPlaying] = useState('');
+  const params = new URLSearchParams({from, to});
+  if (direction) params.set('direction', direction);
+  const {report, error} = useAnalyticsReport('/api/reports/calls?' + params, revision);
   if (error) return <div className="analytics-error" role="alert">{error}</div>;
   if (!report) return <div className="analytics-loading">Загружаем отчет…</div>;
   const value = row => basis === 'count' ? row.incoming + row.outgoing : row.seconds;
