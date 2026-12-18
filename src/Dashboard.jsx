@@ -1,3 +1,4 @@
+import {accountCalendarDate} from './date-time.js';
 import React, { useEffect, useMemo, useState } from 'react';
 import { CalendarDays, Check, ChevronDown, ListFilter, Menu, Search, Settings2, X } from 'lucide-react';
 import './dashboard.css';
@@ -13,7 +14,7 @@ const dateField = date => `${date.getFullYear()}-${String(date.getMonth() + 1).p
 const startOfDay = date => new Date(date.getFullYear(), date.getMonth(), date.getDate());
 
 function rangeFor(period, from, to) {
-  const now = new Date();
+  const now = accountCalendarDate(new Date());
   const today = startOfDay(now);
   let start = today;
   let end = new Date(today.getTime() + 86400000);
@@ -35,8 +36,8 @@ export default function Dashboard({ accountName='OpenCRM', api, onError, deals, 
   const [query, setQuery] = useState('');
   const [eventsOpen, setEventsOpen] = useState(false);
   const [configOpen, setConfigOpen] = useState(false);
-  const [from, setFrom] = useState(dateField(new Date(new Date().getFullYear(), new Date().getMonth(), 1)));
-  const [to, setTo] = useState(dateField(new Date()));
+  const [from, setFrom] = useState(dateField(new Date(accountCalendarDate(new Date()).getFullYear(), accountCalendarDate(new Date()).getMonth(), 1)));
+  const [to, setTo] = useState(dateField(accountCalendarDate(new Date())));
   const [visible, setVisible] = useState(() => {
     try { return JSON.parse(localStorage.getItem('opencrm-dashboard-tiles') || '{}'); } catch { return {}; }
   });
@@ -51,7 +52,7 @@ export default function Dashboard({ accountName='OpenCRM', api, onError, deals, 
   const managerRows=data.managerRows;
   const maxManager = Math.max(...managerRows.map(u => u.amount), 1);
   const periodLabel = { today: 'сегодня', yesterday: 'вчера', week: 'за неделю', month: 'за месяц', custom: 'за период' }[period];
-  const tileNames = [['overdue', 'Просроченные задачи'], ['done', 'Выполненные задачи'], ['todo', 'Задачи к выполнению'], ['without', 'Сделок без задач'], ['sources', 'Источники сделок'], ['managers', 'Сделки по менеджерам'], ['recent', 'Последние сделки']];
+  const tileNames = [['overdue', 'Просроченные задачи'], ['done', 'Выполненные задачи'], ['todo', 'Задачи к выполнению'], ['without', 'Сделок без задач'], ['sources', 'Источники сделок'], ['managers', 'Сделки по менеджерам'], ['recent', 'Последние сделки'],['goal','План и прогноз'],['files','Последние файлы']];
 
   return <div className="amo-dashboard">
     <div className="dash-top"><button className="dash-mobile-menu" aria-label="Открыть меню" onClick={onMenu}><Menu size={21}/></button><div className="dash-logo">open<span>CRM.</span></div><label className="dash-search"><Search size={18}/><input placeholder="Поиск" value={query} onChange={e => setQuery(e.target.value)}/>{query && <button aria-label="Очистить поиск" onClick={() => setQuery('')}><X size={15}/></button>}</label><button className="dash-events" onClick={() => setEventsOpen(!eventsOpen)}><ListFilter size={20}/> СОБЫТИЯ</button></div>
@@ -62,6 +63,8 @@ export default function Dashboard({ accountName='OpenCRM', api, onError, deals, 
       {show('todo') && <Metric title="ЗАДАЧИ К ВЫПОЛНЕНИЮ" value={data.todo} footer={periodLabel} tone="violet" onClick={onTasks}/>}
       {show('without') && <Metric title="СДЕЛОК БЕЗ ЗАДАЧ" value={data.without.n} footer={money(data.without.amount)} tone="violet"/>}
     </div>
+      {show('goal')&&data.sales_goal&&<section className="dash-tile"><h2>ПЛАН И ФАКТ · {data.sales_goal.month}</h2><p>{data.sales_goal.personal?'Мой план':'План команды'} за календарный месяц по времени аккаунта</p><p>Выиграно: <b>{money(data.sales_goal.won_amount)}</b> · {data.sales_goal.won_deals} сделок</p><p>План: {data.sales_goal.goal_amount?money(data.sales_goal.goal_amount):'не задан'} · {data.sales_goal.goal_deals||'—'} сделок</p><p>Прогноз к концу месяца: <b>{money(data.sales_goal.forecast)}</b></p><small>Факт бюджета / прошедшие календарные дни × дней в месяце. Не вероятность закрытия открытых сделок.</small></section>}
+      {show('files')&&<section className="dash-tile"><h2>ПОСЛЕДНИЕ ФАЙЛЫ В СДЕЛКАХ</h2>{data.latest_files?.length?data.latest_files.map(file=><p key={file.id}><button className="mail-deal-link" onClick={()=>onDeal(file.deal_id)}>{file.filename}</button><br/><small>{file.deal_name}</small></p>):<p>Доступных файлов пока нет</p>}</section>}
       {show('sources') && <section className="dash-tile dash-sources"><h2>ИСТОЧНИКИ СДЕЛОК</h2><div className="dash-source-content"><div className="dash-donut" style={{background: sources.length ? `conic-gradient(from 35deg,${arc}, transparent ${cursor}% 100%)` : 'conic-gradient(#315b7c 0% 100%)'}}><span>{data.periodDealCount}<small>сделок</small></span></div><div className="dash-legend">{sources.length ? sources.map(([name, count], i) => <div key={name}><i style={{background: colors[i]}}/><span>{name}</span><b>{count}</b></div>) : <p>Сделок за выбранный период нет</p>}</div></div></section>}
       {show('managers') && <section className="dash-tile dash-managers"><h2>СДЕЛКИ ПО МЕНЕДЖЕРАМ</h2><div className="dash-manager-total"><strong>{managerRows.reduce((n, u) => n + u.count, 0)}</strong><span>{money(managerRows.reduce((n, u) => n + u.amount, 0))}</span></div><div className="dash-manager-list">{managerRows.length ? managerRows.map(u => <div key={u.id} className="dash-manager-row"><span>{u.name} <b>{u.count} сделок</b> <small>({money(u.amount)})</small></span><div><i style={{width: `${Math.max(3, u.amount / maxManager * 100)}%`}}/></div></div>) : <p>Активных сделок нет</p>}</div></section>}
       {show('recent') && <section className="dash-tile dash-recent"><h2>ПОСЛЕДНИЕ СДЕЛКИ</h2>{data.recent.map(d => <button key={d.id} onClick={() => onDeal(d.id)}><span>{d.name}<small>{d.stage_name} · {d.owner_name}</small></span><b>{money(d.amount)}</b></button>)}{!data.recent.length && <p>Сделок не найдено</p>}</section>}

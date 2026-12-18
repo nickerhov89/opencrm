@@ -1,3 +1,4 @@
+import {accountCalendarDate,parseTimestamp} from './date-time.js';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {ChevronLeft, ChevronRight} from 'lucide-react';
 import {taskTime} from './task-time.js';
@@ -7,14 +8,14 @@ const dayStart = date => new Date(date.getFullYear(),date.getMonth(),date.getDat
 const addDays = (date,n) => new Date(date.getFullYear(),date.getMonth(),date.getDate()+n);
 const monday = date => addDays(date,-(date.getDay()+6)%7);
 const key = date => `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
-const parse = value => value ? new Date(String(value).replace(' ','T')) : null;
-const today = () => dayStart(new Date());
+const parse = accountCalendarDate;
+const today = () => dayStart(accountCalendarDate(new Date()));
 const format = (date,options) => date.toLocaleDateString('ru-RU',options);
 const label = task => `${task.deal_name||task.contact_name||task.company_name||task.task_type||'Задача'}: ${task.title}`;
 const taskNoun = count => count%10===1&&count%100!==11?'задача':count%10>=2&&count%10<=4&&(count%100<12||count%100>14)?'задачи':'задач';
 
 function Event({task,onInspect,timed=false,style}) {
-  const late=!task.completed_at&&parse(task.due_at)<new Date();
+  const late=!task.completed_at&&parseTimestamp(task.due_at)<new Date();
   return <button className={`amo-calendar-event${late?' late':''}${task.completed_at?' done':''}${timed?' timed':''}`} style={style} onClick={()=>onInspect(task)} title={`${taskTime(task)} · ${label(task)}`}><span>{!task.all_day&&taskTime(task)} {label(task)}</span></button>;
 }
 

@@ -1,3 +1,5 @@
+import {setAccountTimeZone} from '../src/date-time.js';
+setAccountTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {isUpcomingTask,taskBoardSchedule} from '../src/task-time.js';

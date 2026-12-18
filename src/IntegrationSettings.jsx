@@ -1,3 +1,4 @@
+import MetrikaSettings from './MetrikaSettings.jsx';
 import React, {useEffect, useState} from 'react';
 import {Copy, Plus, RefreshCw, Send, Trash2} from 'lucide-react';
 import './integrations.css';
@@ -26,6 +27,7 @@ export default function IntegrationSettings({api,onError}) {
   const rotate=hook=>{if(window.confirm('Поменять секрет? Старые подписи больше не пройдут проверку.'))void action(async()=>{const result=await api(`/integrations/webhooks/${hook.id}/rotate-secret`,{method:'POST'});setRevealed({label:`Новый секрет: ${hook.name}`,value:result.secret})})};
   const test=hook=>void action(async()=>{await api(`/integrations/webhooks/${hook.id}/test`,{method:'POST'});setSelectedHook(hook.id);setTimeout(()=>loadDeliveries(hook.id).catch(onError),1000)});
   return <div className="settings-body integrations-page">
+    <MetrikaSettings api={api} onError={onError}/>
     <div className="settings-section-heading"><div><h2>Интеграции</h2><p>Подключайте сайт, автоматизации и внешние сервисы через API и webhooks.</p></div></div>
     <div className="integrations-note">Доступ к настройкам есть только у администратора. Ключи и секреты показываются один раз — сохраните их в менеджере секретов. Используйте HTTPS для внешних webhook-адресов.</div>
     {revealed&&<section className="integrations-revealed"><strong>{revealed.label}</strong><p>Скопируйте сейчас: после закрытия значение больше не появится в интерфейсе.</p><div><code>{revealed.value}</code><button type="button" onClick={()=>copy(revealed.value)}><Copy size={15}/> Скопировать</button><button type="button" onClick={()=>setRevealed(null)}>Закрыть</button></div></section>}

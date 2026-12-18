@@ -3,6 +3,7 @@ import CustomValueInput from './CustomValueInput.jsx';
 import {Building2, MoreHorizontal} from 'lucide-react';
 import './entity-list.css';
 import './deal-list.css';
+import {assignableUsers} from './access.js';
 
 const labels={contact:['контакт','контакта','контактов'],company:['компания','компании','компаний'],all:['запись','записи','записей']};
 export const entityNoun=(kind,count)=>labels[kind][count%10===1&&count%100!==11?0:count%10>=2&&count%10<=4&&(count%100<12||count%100>14)?1:2];
@@ -56,7 +57,7 @@ export default function EntityList({kind,search,filter={owner_id:'',tag:'',prese
   const saveOwner=async()=>{setBusy(true);try{await api('/entities/bulk',{method:'POST',body:{kind,ids:selected,action:'owner',owner_id:Number(bulkOwner)}});setSelected([]);setOwnerOpen(false);setReload(value=>value+1);onTasksCreated?.()}catch(error){onError(error)}finally{setBusy(false)}};
   const saveTags=async()=>{setBusy(true);try{await api('/entities/bulk',{method:'POST',body:{kind,ids:selected,action:'tags',mode:tagMode,tags:tagText}});setSelected([]);setTagsOpen(false);setTagText('');setReload(value=>value+1);onTasksCreated?.()}catch(error){onError(error)}finally{setBusy(false)}};
   const deleteSelected=async()=>{setBusy(true);try{await api('/entities/bulk-delete',{method:'POST',body:{kind,ids:selected}});setSelected([]);setDeleteOpen(false);setReload(value=>value+1);onTasksCreated?.()}catch(error){onError(error)}finally{setBusy(false)}};
-  const taskUsers=auth?.role!=='admin'&&auth?.task_access==='own'?[auth]:users;
+  const taskUsers=assignableUsers(auth,users,'task');
   const activeField=fields.find(field=>field.id===Number(fieldId));
   const pages=[1,page-1,page,page+1,result.pages].filter((number,index,array)=>number>=1&&number<=result.pages&&array.indexOf(number)===index).sort((a,b)=>a-b);
   const start=result.total?(page-1)*size+1:0,end=Math.min(page*size,result.total);

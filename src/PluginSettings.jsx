@@ -162,6 +162,7 @@ export default function PluginSettings({api, onError}) {
         {data?.upload_enabled && <><input ref={fileRef} type="file" accept=".zip,application/zip" hidden onChange={upload}/><button type="button" className="blue-btn" disabled={busy} onClick={() => fileRef.current?.click()}><Upload size={15}/> ЗАГРУЗИТЬ ПЛАГИН</button></>}
       </div>
     </div>
+    {data?.catalog?.map(item=><section className="settings-card" key={item.id}><div className="settings-form-row"><span><b>{item.name}</b><br/>Версия {item.version}. Входит в поставку CRM; подключение каналов настраивается после установки.</span><button disabled={busy||!data.upload_enabled} onClick={()=>action(async()=>{const response=await fetch(appPath('/api/admin/plugins/catalog/'+item.id+'/archive'));if(!response.ok)throw Error('Не удалось загрузить пакет');setPending({file:new File([await response.blob()],item.id+'.zip',{type:'application/zip'}),plugin:data.plugins.find(p=>p.id===item.id)})},false)}>{data.plugins.some(p=>p.id===item.id)?'Обновить из поставки':'Установить из поставки'}</button></div></section>)}
     <div className="integrations-note">Плагин — это код, который работает внутри CRM с доступом ко всем данным. Устанавливайте только плагины из надёжных источников. Формат пакета и API для разработчиков описаны в docs/PLUGINS.md.{data && !data.upload_enabled && ' Загрузка через интерфейс выключена: устанавливайте плагины на сервере командой npm run plugin -- install <файл.zip>.'}</div>
     {noticeBox}
     {!data ? <p className="settings-no-results">Загрузка…</p>

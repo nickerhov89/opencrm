@@ -1,6 +1,7 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {Building2, KanbanSquare, Search, UserRound, X} from 'lucide-react';
 import './global-search.css';
+import {appPath} from './app-base.js';
 
 const emptyResults = {deals: [], contacts: [], companies: []};
 const groups = [
@@ -45,14 +46,14 @@ export default function GlobalSearch({api, initialQuery = '', section = null, an
   };
   const openInNewTab = item => {
     const path = item.kind === 'deal' ? `/deals/${item.id}` : `/${item.kind === 'contact' ? 'contacts' : 'companies'}/${item.id}`;
-    window.open(path, '_blank', 'noopener');
+    window.open(appPath(path), '_blank', 'noopener');
     onClose();
   };
   const onKeyDown = event => {
     if (event.key === 'Escape') onClose();
     else if (event.key === 'ArrowDown') {
       event.preventDefault();
-      setActive(index => Math.min(index + 1, items.length - 1));
+      if (items.length) setActive(index => Math.min(index + 1, items.length - 1));
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       setActive(index => Math.max(index - 1, section ? -1 : 0));

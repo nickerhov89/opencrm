@@ -1,6 +1,7 @@
 // «Чат» in a deal: employees write to each other about the deal, like amoCRM's chat with an
 // employee. A message has an author and recipients; it shows in the deal feed with who has read it
 // and in the recipients' «Сообщения» panel until they open the deal.
+import { createAccess, policyForUser } from './access-policy.js';
 
 const text = (value, max) => String(value ?? '').trim().slice(0, max);
 
@@ -20,11 +21,12 @@ export async function dealChat(db, dealId, viewerId) {
   return messages.map(message => ({...message, recipients: byMessage.get(Number(message.id)) || []}));
 }
 
-// Unread messages for the «Сообщения» panel.
-export async function unreadChat(db, userId, since) {
+// Unread messages for the «Сообщения» panel, only for deals the employee can still read.
+export async function unreadChat(db, req, since) {
+  const dealRead = req.access.sqlText('deal', 'read', 'd');
   return db.prepare(`SELECT m.id,m.deal_id,m.body,m.created_at,u.name author,d.name deal_name FROM team_message_recipients r
     JOIN team_messages m ON m.id=r.message_id JOIN deals d ON d.id=m.deal_id LEFT JOIN users u ON u.id=m.author_id
-    WHERE r.user_id=? AND r.read_at IS NULL AND d.deleted_at IS NULL AND m.created_at>=? ORDER BY m.id DESC LIMIT 100`).all(userId, since);
+    WHERE r.user_id=? AND r.read_at IS NULL AND d.deleted_at IS NULL AND (${dealRead}) AND m.created_at>=? ORDER BY m.id DESC LIMIT 100`).all(req.user.id, since);
 }
 
 export function registerTeamChat(app, db, {auth, dealAllowed}) {
@@ -42,8 +44,11 @@ export function registerTeamChat(app, db, {auth, dealAllowed}) {
     if (!await dealAllowed(req, id)) return fail(res, 404, 'Сделка не найдена');
     const body = text(req.body?.body, 5000);
     if (!body) return fail(res, 400, 'Напишите сообщение');
-    // Only employees who can open the deal: administrators, full access, or its owner.
-    const active = (await db.prepare("SELECT u.id FROM users u WHERE u.disabled_at IS NULL AND u.id<>? AND (u.role='admin' OR u.deal_access<>'own' OR u.id=(SELECT owner_id FROM deals WHERE id=?))").all(req.user.id, id)).map(row => Number(row.id));
+    // Only employees whose effective policy lets them open this deal (including its stage).
+    const deal = await db.prepare('SELECT d.owner_id,d.stage_id,u.group_id owner_group_id FROM deals d LEFT JOIN users u ON u.id=d.owner_id WHERE d.id=?').get(id);
+    const dealCtx = {ownerId: deal.owner_id, ownerGroupId: deal.owner_group_id, stageId: deal.stage_id};
+    const candidates = await db.prepare(`SELECT u.id,u.role,u.deal_access,u.task_access,u.contact_access,u.company_access,u.group_id,u.permissions_json,u.access_role_id,r.policy_json access_role_policy FROM users u LEFT JOIN access_roles r ON r.id=u.access_role_id WHERE u.disabled_at IS NULL AND u.id<>?`).all(req.user.id);
+    const active = candidates.filter(user => createAccess(user, policyForUser(user)).can('read', 'deal', dealCtx)).map(user => Number(user.id));
     const to = req.body?.to === 'all' ? active : Array.isArray(req.body?.to) ? [...new Set(req.body.to.map(Number))] : [];
     if (!to.length) return fail(res, 400, 'Выберите, кому написать');
     if (to.length > 200 || to.some(userId => !active.includes(userId))) return fail(res, 400, 'Получатель не найден или отключён');

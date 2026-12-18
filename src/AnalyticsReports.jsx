@@ -1,7 +1,9 @@
+import {formatDateTime,accountCalendarDate} from './date-time.js';
 import React, {useEffect, useState} from 'react';
 import {ChevronLeft, ChevronRight, Download, Play, Settings2} from 'lucide-react';
 import './analytics-reports.css';
 import {appPath} from './app-base.js';
+import {useAnalyticsReport} from './useAnalyticsReport.js';
 
 const num = n => new Intl.NumberFormat('ru-RU').format(Number(n) || 0);
 const money = n => `${num(n)} ₽`;
@@ -13,10 +15,10 @@ const short = seconds => {
   const s = Math.max(0, Math.round(Number(seconds) || 0));
   return s >= 3600 ? length(s) : `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 };
-const when = value => new Date(`${String(value).replace(' ', 'T')}Z`).toLocaleString('ru-RU', {day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'});
+const when = formatDateTime;
 const monthName = month => new Date(`${month}-15T12:00:00`).toLocaleDateString('ru-RU', {month: 'long', year: 'numeric'});
 const shiftMonth = (month, by) => { const date = new Date(`${month}-15T12:00:00`); date.setMonth(date.getMonth() + by); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`; };
-const thisMonth = () => { const date = new Date(); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`; };
+const thisMonth = () => { const date = accountCalendarDate(new Date()); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`; };
 
 async function load(path, options = {}) {
   const response = await fetch(appPath(path), {...options, headers: {'Content-Type': 'application/json', ...(options.headers || {})}});
@@ -27,13 +29,10 @@ async function load(path, options = {}) {
 
 // Analytics → Звонки: incoming and outgoing calls of each employee, and the latest calls.
 export function CallsReport({from, to, revision, onDeal, onEntity}) {
-  const [report, setReport] = useState(null), [error, setError] = useState(''), [basis, setBasis] = useState('count'), [direction, setDirection] = useState(''), [playing, setPlaying] = useState('');
-  useEffect(() => {
-    let alive = true;
-    setError('');
-    load(`/api/reports/calls?from=${from}&to=${to}${direction ? `&direction=${direction}` : ''}`).then(body => { if (alive) setReport(body); }).catch(e => { if (alive) setError(e.message); });
-    return () => { alive = false; };
-  }, [from, to, direction, revision]);
+  const [basis, setBasis] = useState('count'), [direction, setDirection] = useState(''), [playing, setPlaying] = useState('');
+  const params = new URLSearchParams({from, to});
+  if (direction) params.set('direction', direction);
+  const {report, error} = useAnalyticsReport('/api/reports/calls?' + params, revision);
   if (error) return <div className="analytics-error" role="alert">{error}</div>;
   if (!report) return <div className="analytics-loading">Загружаем отчет…</div>;
   const value = row => basis === 'count' ? row.incoming + row.outgoing : row.seconds;

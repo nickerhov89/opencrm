@@ -34,11 +34,15 @@ COPY --from=build --chown=node:node /app/package.json ./package.json
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/dist ./dist
 COPY --from=build --chown=node:node /app/server ./server
-COPY --from=build --chown=node:node /app/src/deal-card-layout.js /app/src/task-types.js ./src/
+COPY --from=build --chown=node:node /app/src/deal-card-layout.js /app/src/task-types.js /app/src/date-time.js /app/src/email-format.js ./src/
 COPY --chown=node:node scripts ./scripts
 COPY --chown=node:node tests ./tests
+COPY --chown=node:node examples/plugins/wazzup ./examples/plugins/wazzup
 RUN mkdir -p /app/data/uploads /app/backups && chown -R node:node /app/data /app/backups
 USER node
+# Start the server module against an isolated, in-memory database before shipping the image.
+# Missing shared modules or runtime permissions must fail the build, not the live container.
+RUN NODE_ENV=test UPLOAD_DIR=/tmp/opencrm-image-check node --input-type=module -e "const {db}=await import('./server/index.js'); await db.close()"
 EXPOSE 3001
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD node -e "fetch('http://127.0.0.1:3001/api/status').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["node", "server/index.js"]

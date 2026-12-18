@@ -1,3 +1,4 @@
+import {accountRange} from './time-range.js';
 // Analytics reports beyond the pipeline: «Звонки» (calls by employee, like amoCRM's call report)
 // and «Цели» (monthly goals per employee by won budget and number of won deals).
 //
@@ -22,7 +23,7 @@ const noteRecording = body => String(body || '').match(/Запись:\s*(https?:
 
 export function registerReports(app, db, {auth, admin, audit}) {
   const fail = (res, status, error) => res.status(status).json({error});
-  const fullAccess = user => user.role === 'admin' || user.deal_access !== 'own' && user.task_access !== 'own';
+  const fullAccess = req => !!req.access && req.access.scope('deal', 'read') === 'all' && req.access.scope('task', 'read') === 'all' && req.access.stages().length === 0;
   const period = req => {
     const {from, to} = req.query;
     if (typeof from !== 'string' || typeof to !== 'string' || !dayPattern.test(from) || !dayPattern.test(to) || !Number.isFinite(Date.parse(from)) || !Number.isFinite(Date.parse(to)) || from > to || Date.parse(to) - Date.parse(from) > 366 * 864e5) return null;
@@ -31,25 +32,25 @@ export function registerReports(app, db, {auth, admin, audit}) {
   const mangoInstalled = async () => !!await db.prepare("SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'plugin_mango_calls'").get();
 
   async function calls(from, to) {
-    const range = [from, `${to} 23:59:59`];
+    const range = await accountRange(db,from,to,{inclusiveEnd:true});
     const rows = [];
     for (const row of await db.prepare(`SELECT n.id,n.note_type,n.user_id,n.body,n.created_at,d.id deal_id,d.name deal_name FROM notes n JOIN deals d ON d.id=n.deal_id
-      WHERE n.note_type IN ('call_in','call_out') AND d.deleted_at IS NULL AND n.created_at BETWEEN ? AND ?`).all(...range))
+      WHERE n.note_type IN ('call_in','call_out') AND d.deleted_at IS NULL AND sqlite_ts(n.created_at)>=?::timestamp AND sqlite_ts(n.created_at)<?::timestamp`).all(...range))
       rows.push({key: `n${row.id}`, at: row.created_at, direction: row.note_type === 'call_in' ? 'incoming' : 'outgoing', user_id: row.user_id, seconds: noteSeconds(row.body), result: noteResult(row.body), recording: noteRecording(row.body), target: {kind: 'deal', id: row.deal_id, name: row.deal_name}});
     for (const row of await db.prepare(`SELECT e.id,e.note_type,e.user_id,e.body,e.created_at,e.entity_type,e.entity_id,COALESCE(c.name,co.name) name FROM entity_notes e
       LEFT JOIN contacts c ON e.entity_type='contact' AND c.id=e.entity_id AND c.deleted_at IS NULL
       LEFT JOIN companies co ON e.entity_type='company' AND co.id=e.entity_id AND co.deleted_at IS NULL
-      WHERE e.note_type IN ('call_in','call_out') AND e.created_at BETWEEN ? AND ? AND COALESCE(c.id,co.id) IS NOT NULL`).all(...range))
+      WHERE e.note_type IN ('call_in','call_out') AND sqlite_ts(e.created_at)>=?::timestamp AND sqlite_ts(e.created_at)<?::timestamp AND COALESCE(c.id,co.id) IS NOT NULL`).all(...range))
       rows.push({key: `e${row.id}`, at: row.created_at, direction: row.note_type === 'call_in' ? 'incoming' : 'outgoing', user_id: row.user_id, seconds: noteSeconds(row.body), result: noteResult(row.body), recording: noteRecording(row.body), target: {kind: row.entity_type, id: row.entity_id, name: row.name}});
     const mango = await mangoInstalled();
     for (const row of await db.prepare(`SELECT m.id,m.direction,m.user_id,m.subject,m.body,m.created_at,d.id deal_id,d.name deal_name FROM deal_communications m JOIN deals d ON d.id=m.deal_id
-      WHERE m.kind='call' AND d.deleted_at IS NULL AND m.created_at BETWEEN ? AND ?
+      WHERE m.kind='call' AND d.deleted_at IS NULL AND sqlite_ts(m.created_at)>=?::timestamp AND sqlite_ts(m.created_at)<?::timestamp
       ${mango ? 'AND NOT EXISTS (SELECT 1 FROM plugin_mango_calls p WHERE p.deal_id=m.deal_id AND p.started_at=m.created_at)' : ''}`).all(...range))
       rows.push({key: `c${row.id}`, at: row.created_at, direction: row.direction, user_id: row.user_id, seconds: 0, result: row.subject || '', recording: '', target: {kind: 'deal', id: row.deal_id, name: row.deal_name}});
     if (mango) {
       for (const row of await db.prepare(`SELECT p.entry_id,p.direction,p.user_id,p.answered,p.duration,p.started_at,p.number,p.recording_id,p.deal_id,p.contact_id,p.company_id,p.lead_id,d.name deal_name,c.name contact_name,co.name company_name
         FROM plugin_mango_calls p LEFT JOIN deals d ON d.id=p.deal_id AND d.deleted_at IS NULL LEFT JOIN contacts c ON c.id=p.contact_id AND c.deleted_at IS NULL LEFT JOIN companies co ON co.id=p.company_id AND co.deleted_at IS NULL
-        WHERE p.started_at BETWEEN ? AND ?`).all(...range)) {
+        WHERE sqlite_ts(p.started_at)>=?::timestamp AND sqlite_ts(p.started_at)<?::timestamp`).all(...range)) {
         const target = row.deal_name ? {kind: 'deal', id: row.deal_id, name: row.deal_name} : row.contact_name ? {kind: 'contact', id: row.contact_id, name: row.contact_name} : row.company_name ? {kind: 'company', id: row.company_id, name: row.company_name} : {kind: row.lead_id ? 'lead' : 'phone', id: row.lead_id || null, name: row.number};
         rows.push({key: `m${row.entry_id}`, at: row.started_at, direction: row.direction, user_id: row.user_id, seconds: Number(row.duration) || 0, result: row.answered ? 'Разговор' : row.direction === 'incoming' ? 'Пропущен' : 'Не дозвонились', recording: row.recording_id ? `/api/plugins/mango-office/recording/${encodeURIComponent(row.entry_id)}` : '', target});
       }
@@ -58,7 +59,7 @@ export function registerReports(app, db, {auth, admin, audit}) {
   }
 
   app.get('/api/reports/calls', auth, async (req, res) => {
-    if (!fullAccess(req.user)) return fail(res, 403, 'Аналитика доступна только при полном доступе к сделкам и задачам');
+    if (!fullAccess(req)) return fail(res, 403, 'Аналитика доступна только при полном доступе к сделкам и задачам');
     const range = period(req);
     if (!range) return fail(res, 400, 'Проверьте период отчёта');
     const direction = ['incoming', 'outgoing'].includes(req.query.direction) ? req.query.direction : '';
@@ -86,17 +87,18 @@ export function registerReports(app, db, {auth, admin, audit}) {
   async function goals(month) {
     const [year, number] = month.split('-').map(Number);
     const next = number === 12 ? `${year + 1}-01` : `${year}-${String(number + 1).padStart(2, '0')}`;
+    const bounds=await accountRange(db,`${month}-01`,`${next}-01`);
     const rows = await db.prepare(`SELECT u.id user_id,u.name,u.disabled_at,g.amount goal_amount,g.deals goal_deals,
-      (SELECT COUNT(*) FROM deals d JOIN stages s ON s.id=d.stage_id WHERE d.deleted_at IS NULL AND s.kind='won' AND d.owner_id=u.id AND d.closed_at>=? AND d.closed_at<?) won_deals,
-      (SELECT COALESCE(SUM(d.amount),0) FROM deals d JOIN stages s ON s.id=d.stage_id WHERE d.deleted_at IS NULL AND s.kind='won' AND d.owner_id=u.id AND d.closed_at>=? AND d.closed_at<?) won_amount
-      FROM users u LEFT JOIN sales_goals g ON g.user_id=u.id AND g.month=? ORDER BY u.name`).all(`${month}-01`, `${next}-01`, `${month}-01`, `${next}-01`, month);
+      (SELECT COUNT(*) FROM deals d JOIN stages s ON s.id=d.stage_id WHERE d.deleted_at IS NULL AND s.kind='won' AND d.owner_id=u.id AND sqlite_ts(d.closed_at)>=?::timestamp AND sqlite_ts(d.closed_at)<?::timestamp) won_deals,
+      (SELECT COALESCE(SUM(d.amount),0) FROM deals d JOIN stages s ON s.id=d.stage_id WHERE d.deleted_at IS NULL AND s.kind='won' AND d.owner_id=u.id AND sqlite_ts(d.closed_at)>=?::timestamp AND sqlite_ts(d.closed_at)<?::timestamp) won_amount
+      FROM users u LEFT JOIN sales_goals g ON g.user_id=u.id AND g.month=? ORDER BY u.name`).all(...bounds,...bounds,month);
     const people = rows.filter(row => !row.disabled_at || row.goal_amount != null).map(row => ({user_id: Number(row.user_id), name: row.name, goal_amount: Number(row.goal_amount) || 0, goal_deals: Number(row.goal_deals) || 0, won_amount: Number(row.won_amount) || 0, won_deals: Number(row.won_deals) || 0}));
     const sum = key => people.reduce((total, person) => total + person[key], 0);
     return {month, people, total: {goal_amount: sum('goal_amount'), goal_deals: sum('goal_deals'), won_amount: sum('won_amount'), won_deals: sum('won_deals')}};
   }
 
   app.get('/api/reports/goals', auth, async (req, res) => {
-    if (!fullAccess(req.user)) return fail(res, 403, 'Аналитика доступна только при полном доступе к сделкам и задачам');
+    if (!fullAccess(req)) return fail(res, 403, 'Аналитика доступна только при полном доступе к сделкам и задачам');
     const month = typeof req.query.month === 'string' ? req.query.month : '';
     if (!monthPattern.test(month)) return fail(res, 400, 'Месяц: ГГГГ-ММ');
     res.json(await goals(month));

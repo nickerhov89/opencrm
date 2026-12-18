@@ -30,3 +30,11 @@
 .entity-deals-tab h2{font-size:11px;color:#82909a;margin:0 0 5px;text-transform:uppercase}
 .entity-deals-tab p{color:#9ca8af;font-size:11px}
 .entity-upcoming-deal{font-style:normal;text-decoration:underline;color:#667e8e;white-space:nowrap;max-width:140px;overflow:hidden;text-overflow:ellipsis}
+
+.entity-detail .deal-upcoming-tasks{padding:8px 16px;border-top:1px solid #e5e8ec}
+.entity-detail .deal-upcoming-tasks>button{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;text-align:left;padding:8px 0;width:100%;border:0;background:transparent}
+.entity-upcoming-deal{max-width:100%;white-space:normal}
+.entity-history-deal{display:block;border:0;background:transparent;padding:4px 0;color:#2787c9;text-align:left;cursor:pointer}
+.entity-history-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.entity-related-person{display:flex;flex-direction:column;gap:5px;margin-bottom:12px}
+.entity-related-person a{padding-left:24px;color:#2787c9;font-size:13px;overflow-wrap:anywhere}

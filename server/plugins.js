@@ -2,10 +2,10 @@ import express from 'express';
 import {randomBytes} from 'node:crypto';
 import {existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import {dirname, join, posix, resolve, sep} from 'node:path';
-import {pathToFileURL} from 'node:url';
+import {pathToFileURL,fileURLToPath} from 'node:url';
 import {eventTypes} from './integrations.js';
 import {createSecretBox, secretFilePath} from './mail.js';
-import {readZip, safeEntryName, ZipError} from './zip.js';
+import {readZip, writeZip, safeEntryName, ZipError} from './zip.js';
 
 // Plugins extend OpenCRM without changing its code. A plugin is a folder (or a ZIP of it) with
 // plugin.json and optional server and browser modules; see docs/PLUGINS.md for the format.
@@ -404,10 +404,17 @@ export function registerPlugins(app, db, {auth, admin, audit = async () => {}, c
     res.json(list.sort((a, b) => a.name.localeCompare(b.name, 'ru')));
   });
 
+  const bundledRoot=fileURLToPath(new URL('../examples/plugins/',import.meta.url));
+  const catalog=()=>['wazzup'].flatMap(id=>{const file=join(bundledRoot,id,'plugin.json');if(!existsSync(file))return [];try{const m=JSON.parse(readFileSync(file,'utf8'));return [{id:m.id,name:m.name,version:m.version}]}catch{return []}});
+  app.get('/api/admin/plugins/catalog/:id/archive',auth,admin,(req,res)=>{
+    if(!catalog().some(item=>item.id===req.params.id))return res.status(404).json({error:'Пакет не найден'});
+    const base=join(bundledRoot,req.params.id),files=['plugin.json','server.js','media.js','bot.js','client/index.js'].filter(name=>existsSync(join(base,name))).map(name=>({name,data:readFileSync(join(base,name))}));
+    res.type('application/zip').send(writeZip(files));
+  });
   app.get('/api/admin/plugins', auth, admin, async (_req, res) => {
     const items = [];
     for (const item of await discover()) items.push(await view(item));
-    res.json({upload_enabled: uploadEnabled(), api_version: pluginApiVersion, events: eventTypes, plugins: items.sort((a, b) => a.name.localeCompare(b.name, 'ru'))});
+    res.json({catalog:catalog(), upload_enabled: uploadEnabled(), api_version: pluginApiVersion, events: eventTypes, plugins: items.sort((a, b) => a.name.localeCompare(b.name, 'ru'))});
   });
 
   app.post('/api/admin/plugins', auth, admin, express.raw({type: () => true, limit: '20mb'}), async (req, res) => {

@@ -1,3 +1,4 @@
+import {accountDateTimeInput} from './date-time.js';
 import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {CalendarDays, RotateCcw, X} from 'lucide-react';
 import './deal-filter.css';
@@ -12,7 +13,7 @@ export function matchDealFilter(deal,filter,tasks,currentUserId,now=Date.now()){
   if(filter.stageIds?.length&&!filter.stageIds.includes(Number(deal.stage_id)))return false;
   if(filter.amountFrom!==''&&Number(deal.amount)<Number(filter.amountFrom))return false;
   if(filter.amountTo!==''&&Number(deal.amount)>Number(filter.amountTo))return false;
-  const created=String(deal.created_at||'').slice(0,10);
+  const created=accountDateTimeInput(deal.created_at).slice(0,10);
   if(filter.createdFrom&&created<filter.createdFrom||filter.createdTo&&created>filter.createdTo)return false;
   if(filter.preset==='open'&&deal.kind!=='active'||filter.preset==='mine'&&(deal.kind!=='active'||Number(deal.owner_id)!==Number(currentUserId))||filter.preset==='won'&&deal.kind!=='won'||filter.preset==='lost'&&deal.kind!=='lost')return false;
   if(filter.preset==='noTasks'||filter.preset==='overdue'){

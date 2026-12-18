@@ -32,3 +32,35 @@
 .board-summary-forecast small{font-size:12px;color:#5c6870}
 .board-summary-forecast b{white-space:nowrap}
 @media(max-width:760px){.board-summary{padding:10px 12px;gap:10px;overflow-x:auto}.board-summary>div{flex:0 0 auto}}
+
+.deal-card .card-data-row:has(>.card-source){flex-wrap:wrap;white-space:normal;gap:3px}
+.deal-card .card-data-row>.card-source{max-width:100%}
+.deal-card .card-data-row:has(>.card-source)>.card-tags{width:100%;margin-left:0;flex:1 1 100%}
+
+.board.density-compact .deal-card{padding:5px 7px;margin-bottom:5px}.board.density-compact .card-data-row{font-size:9px;min-height:11px}.deal-view-options{position:relative}.deal-view-options summary{cursor:pointer;padding:8px}.deal-view-options>div{position:absolute;right:0;top:100%;background:#fff;border:1px solid #dce2e8;padding:12px;z-index:40;min-width:240px;box-shadow:0 5px 15px #0002}.deal-view-options label{display:flex;flex-direction:column;gap:5px;margin:8px 0}
+
+.deal-card .card-data-row > :last-child:not(:only-child) {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.deal-card .card-data-row > :only-child {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: 0;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.deal-card .card-data-row > .card-task-status:last-child:not(:only-child),
+.deal-card .card-data-row > .card-updated:last-child:not(:only-child) {
+  flex-shrink: 0;
+}
+.deal-card:focus-visible {
+  outline: 2px solid #5386bc;
+  outline-offset: 1px;
+}
+.deal-card .card-title {
+  overflow-wrap: anywhere;
+}

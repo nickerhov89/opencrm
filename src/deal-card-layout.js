@@ -1,6 +1,7 @@
 export const dealCardFieldOptions=[
   ['client','Контакт и компания'],
   ['updated','Время обновления'],
+  ['created','Дата создания'],
   ['owner','Ответственный'],
   ['amount','Бюджет'],
   ['source','Источник'],

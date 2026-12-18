@@ -20,3 +20,38 @@
 .activity-text .text-more{border:0;background:none;padding:0 0 0 6px;font:inherit;color:#4c86c6;cursor:pointer}
 .timeline-related-link{flex:0 1 auto;max-width:35%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:0;background:none;padding:0;font:inherit;font-size:11px;color:#4c86c6;cursor:pointer}.timeline-related-link:hover{text-decoration:underline}
 .activity-group-list{display:flex;flex-direction:column;gap:4px;margin:6px 0 2px;padding-left:14px;border-left:2px solid #d5dbe0}
+
+.history-result-nav {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 4px 16px;
+  border-bottom: 1px solid #dce5ed;
+  background: #f5f8fb;
+  color: #425d75;
+  font-size: 12px;
+}
+.history-result-nav button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid #cad8e5;
+  border-radius: 4px;
+  background: #fff;
+  color: #315b83;
+  cursor: pointer;
+}
+.history-result-nav button:disabled {
+  opacity: .5;
+  cursor: default;
+}
+.history-result {
+  min-width: 0;
+}
+.history-result-active {
+  outline: 2px solid #6493bd;
+  outline-offset: -2px;
+  border-radius: 5px;
+}
