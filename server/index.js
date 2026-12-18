@@ -1,3 +1,6 @@
+import {dealPage} from './deal-pages.js';
+import {eventReport} from './event-report.js';
+import {taskReport} from './task-report.js';
 import {registerMetrika} from './metrika.js';
 import {accountRange} from './time-range.js';
 import {registerMerge} from './entity-merge.js';
@@ -13,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { createDb } from './db.js';
 import { parseCsv, quoteCsvCell } from './csv.js';
 import { registerIntegrations } from './integrations.js';
-import { registerMail, dealEmails, secretFilePath } from './mail.js';
+import { registerMail, dealEmails, secretFilePath, emailSelect, emailView, hydrateEmails } from './mail.js';
 import { registerNotifications } from './notifications.js';
 import { registerReports } from './reports.js';
 import { registerTeamChat, dealChat } from './team-chat.js';
@@ -349,6 +352,7 @@ app.post('/api/me/2fa/disable',auth,async (req,res)=>{
   res.json({ok:true,totp_enabled:false});
 });
 app.get('/api/search',auth,async (req,res)=>{
+  const page=Math.max(0,Math.min(100000,parseInt(req.query.page,10)||0));
   const q=value(req.query.q,120);
   if(q.length<2)return res.json({deals:[],contacts:[],companies:[]});
   const dealRead=req.access.sql('deal','read','d'),contactRead=req.access.sql('contact','read','c'),companyRead=req.access.sql('company','read','co'),linkedRead=req.access.sql('contact','read','linked'),contactCompanyRead=req.access.sql('company','read','co');
@@ -363,18 +367,18 @@ app.get('/api/search',auth,async (req,res)=>{
           WHERE dc.deal_id=d.id AND (contains_search(linked.name,?) OR contains_search(linked.phone,?) OR contains_search(linked.email,?)))
         OR EXISTS(SELECT 1 FROM custom_field_values v JOIN custom_fields f ON f.id=v.field_id AND f.entity_type='deal'
           WHERE v.entity_id=d.id AND contains_search(v.value,?)))
-    ORDER BY d.updated_at DESC,d.id DESC LIMIT 8`).all(...contactRead.params,...companyRead.params,...dealRead.params,...Array(9).fill(q),...linkedRead.params,...Array(4).fill(q));
+    ORDER BY d.updated_at DESC,d.id DESC LIMIT 8 OFFSET ${page*8}`).all(...contactRead.params,...companyRead.params,...dealRead.params,...Array(9).fill(q),...linkedRead.params,...Array(4).fill(q));
   const contacts=await db.prepare(`SELECT c.id,c.name,c.position,c.phone,c.email,co.name company_name FROM contacts c
     LEFT JOIN companies co ON co.id=c.company_id AND co.deleted_at IS NULL AND (${contactCompanyRead.sql})
     WHERE c.deleted_at IS NULL AND (${contactRead.sql}) AND (contains_search(c.name,?) OR contains_search(c.phone,?) OR contains_search(c.email,?) OR contains_search(c.tags,?) OR contains_search(co.name,?)
       OR EXISTS(SELECT 1 FROM custom_field_values v JOIN custom_fields f ON f.id=v.field_id AND f.entity_type='contact'
         WHERE v.entity_id=c.id AND contains_search(v.value,?)))
-    ORDER BY c.name COLLATE NOCASE,c.id LIMIT 8`).all(...contactCompanyRead.params,...contactRead.params,...Array(6).fill(q));
+    ORDER BY c.name COLLATE NOCASE,c.id LIMIT 8 OFFSET ${page*8}`).all(...contactCompanyRead.params,...contactRead.params,...Array(6).fill(q));
   const companies=await db.prepare(`SELECT co.id,co.name,co.phone,co.email,co.website FROM companies co
     WHERE co.deleted_at IS NULL AND (${companyRead.sql}) AND (contains_search(co.name,?) OR contains_search(co.phone,?) OR contains_search(co.email,?) OR contains_search(co.tags,?)
       OR EXISTS(SELECT 1 FROM custom_field_values v JOIN custom_fields f ON f.id=v.field_id AND f.entity_type='company'
         WHERE v.entity_id=co.id AND contains_search(v.value,?)))
-    ORDER BY co.name COLLATE NOCASE,co.id LIMIT 8`).all(...companyRead.params,...Array(5).fill(q));
+    ORDER BY co.name COLLATE NOCASE,co.id LIMIT 8 OFFSET ${page*8}`).all(...companyRead.params,...Array(5).fill(q));
   res.json({deals,contacts,companies});
 });
 const dealCardCustomIds=async ()=>(await db.prepare("SELECT id FROM custom_fields WHERE entity_type='deal'").all()).map(row=>row.id);
@@ -394,7 +398,7 @@ app.put('/api/pipelines/:id/card-layout',auth,admin,async (req,res)=>{
   await db.prepare('INSERT INTO deal_card_layouts (pipeline_id,fields_json,show_avatar) VALUES (?,?,?) ON CONFLICT(pipeline_id) DO UPDATE SET fields_json=excluded.fields_json,show_avatar=excluded.show_avatar').run(id,JSON.stringify(fields),showAvatar?1:0);
   res.json({pipeline_id:id,fields,show_avatar:showAvatar});
 });
-const additionalFilterKeys=['field','fieldValue','closedFrom','closedTo'];
+const additionalFilterKeys=['tagMode','excludeTags','field','fieldValue','closedFrom','closedTo'];
 const dealFilterKeys=['preset','name','owner','source','tag','stageIds','amountFrom','amountTo','createdFrom','createdTo'];
 const validDealFilter=input=>{
   if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(key=>!dealFilterKeys.includes(key)&&!additionalFilterKeys.includes(key)))return false;
@@ -683,7 +687,38 @@ app.get('/api/attachments/:id/download',auth,async (req,res)=>{const file=await 
 app.get('/api/pipelines',auth,async (_req,res) => res.json(await db.prepare('SELECT * FROM pipelines ORDER BY sort_order,id').all()));
 app.post('/api/pipelines',auth,admin,async (req,res) => { if (!required(req.body.name,120)) return fail(res,400,'Укажите название'); const r=await db.prepare('INSERT INTO pipelines (name,sort_order) VALUES (?,?)').run(req.body.name.trim(),(await db.prepare('SELECT COUNT(*) n FROM pipelines').get()).n); const stage=db.prepare('INSERT INTO stages (pipeline_id,name,color,sort_order,kind) VALUES (?,?,?,?,?)'); for(const [i,[name,color,kind]] of [['Новый лид','#f5e768','active'],['В работе','#bcd3f6','active'],['Успешно реализовано','#a9ddb1','won'],['Закрыто и не реализовано','#e8b7b7','lost']].entries())await stage.run(r.lastInsertRowid,name,color,i,kind); res.status(201).json({id:r.lastInsertRowid,name:req.body.name.trim()}); });
 app.patch('/api/pipelines/:id',auth,admin,async (req,res)=>{const id=int(req.params.id);if(!await idExists('pipelines',id))return fail(res,404,'Воронка не найдена');if(!required(req.body.name,120))return fail(res,400,'Укажите название');const name=req.body.name.trim();await db.prepare('UPDATE pipelines SET name=? WHERE id=?').run(name,id);res.json({id,name})});
-app.get('/api/stages',auth,async (req,res) => { const pid=int(req.query.pipeline_id); res.json(await db.prepare('SELECT * FROM stages WHERE pipeline_id=? ORDER BY sort_order,id').all(pid)); });
+async function missingFields(stage,id=null,values={}){
+  const rows=await db.prepare(`SELECT f.id,f.name FROM stage_required_fields r JOIN custom_fields f ON f.id=r.field_id
+    LEFT JOIN custom_field_values v ON v.entity_id=? AND v.field_id=r.field_id
+    WHERE r.stage_id=? AND trim(coalesce(v.value,''))='' ORDER BY f.sort_order,f.id`).all(id,stage);
+  const names=rows.filter(r=>!values[r.id]?.trim()).map(r=>r.name);
+  return names.length?'Заполните обязательные поля для этапа — '+names.join(', '):'';
+}
+app.get('/api/pipelines/:id/required-preview',auth,admin,async(req,res)=>{
+  const pid=int(req.params.id),cfg=syncConfig();
+  const snapshot=cfg.primary==='amo'&&cfg.mode!=='off'?await amoSetting(db,'amocrm_required_snapshot'):null;
+  if(!snapshot)return res.json({rules:[],time:null});
+  const stages=await db.prepare('SELECT id,kind FROM stages WHERE pipeline_id=?').all(pid);
+  const ids=new Set((await db.prepare("SELECT id FROM custom_fields WHERE entity_type='deal'").all()).map(f=>f.id));
+  const rules=snapshot.rules.filter(r=>r.pipeline===pid).map(r=>{
+    const stage=stages.find(s=>r.status===142?s.kind==='won':r.status===143?s.kind==='lost':s.id===r.status);
+    return {stage:stage?.id||null,field:ids.has(r.field)?r.field:null};
+  });
+  res.json({rules,time:snapshot.time});
+});
+app.put('/api/stages/:id/required-fields',auth,admin,async(req,res)=>{
+  const id=int(req.params.id),fields=req.body.fields;
+  if(!Array.isArray(fields)||!await idExists('stages',id))return fail(res,400,'Проверьте этап и поля');
+  const allowed=new Set((await db.prepare("SELECT id FROM custom_fields WHERE entity_type='deal'").all()).map(r=>r.id));
+  if(fields.some(k=>!allowed.has(k)))return fail(res,400,'Выберите поля сделки');
+  await db.transaction(async()=>{
+    await db.prepare('SELECT id FROM stages WHERE id=? FOR UPDATE').get(id);
+    await db.prepare('DELETE FROM stage_required_fields WHERE stage_id=?').run(id);
+    for(const field of new Set(fields))await db.prepare('INSERT INTO stage_required_fields(stage_id,field_id) VALUES (?,?)').run(id,field);
+  })();
+  res.json({ok:true});
+});
+app.get('/api/stages',auth,async (req,res) => { const pid=int(req.query.pipeline_id); res.json(await db.prepare('SELECT s.*,ARRAY(SELECT field_id FROM stage_required_fields WHERE stage_id=s.id ORDER BY field_id) required_fields FROM stages s WHERE pipeline_id=? ORDER BY sort_order,id').all(pid)); });
 app.post('/api/stages',auth,admin,async (req,res) => { const pid=int(req.body.pipeline_id); if (!await idExists('pipelines',pid)||!required(req.body.name,120)) return fail(res,400,'Проверьте этап'); const order=(await db.prepare("SELECT COUNT(*) n FROM stages WHERE pipeline_id=? AND kind='active'").get(pid)).n;const r=await db.transaction(async ()=>{await db.prepare('UPDATE stages SET sort_order=sort_order+1 WHERE pipeline_id=? AND sort_order>=?').run(pid,order);return await db.prepare('INSERT INTO stages (pipeline_id,name,color,sort_order) VALUES (?,?,?,?)').run(pid,req.body.name.trim(),value(req.body.color,20)||'#cbd9ee',order)})(); res.status(201).json({id:r.lastInsertRowid}); });
 app.patch('/api/stages/:id',auth,admin,async (req,res) => { const id=int(req.params.id); if (!await idExists('stages',id)||!required(req.body.name,120)) return fail(res,400,'Проверьте этап'); await db.prepare('UPDATE stages SET name=?,color=? WHERE id=?').run(req.body.name.trim(),value(req.body.color,20)||'#cbd9ee',id); res.json({ok:true}); });
 app.put('/api/pipelines/:id/stage-order',auth,admin,async (req,res)=>{const pid=int(req.params.id);if(!await idExists('pipelines',pid))return fail(res,404,'Воронка не найдена');const actual=(await db.prepare("SELECT id FROM stages WHERE pipeline_id=? AND kind='active' ORDER BY sort_order,id").all(pid)).map(x=>x.id),ids=req.body.ids;if(!Array.isArray(ids)||ids.length!==actual.length||new Set(ids).size!==actual.length||ids.some(id=>!actual.includes(id)))return fail(res,400,'Укажите все рабочие этапы без повторов');await db.transaction(async()=>{const stmt=db.prepare('UPDATE stages SET sort_order=? WHERE id=?');for(const [index,id] of ids.entries())await stmt.run(index,id)})();res.json({ok:true,ids})});
@@ -698,7 +733,12 @@ app.get('/api/inbox',auth,async (req,res)=>{const pid=int(req.query.pipeline_id)
   if(['pending','all'].includes(state)&&!['off','dry_run'].includes(cfg.mode)&&cfg.primary==='amo'&&cfg.mirrorInbox&&req.access.scope('deal','read')==='all'&&!req.access.stages().length){
     const snapshot=await amoSetting(db,'amocrm_pending_snapshot');
     const stale=!snapshot||Date.now()-snapshot.time*1000>Math.max(300000,cfg.intervalMs*3);
-    const external=(snapshot?.items||[]).filter(x=>x.pipeline_id===pid).map(x=>({...x,stale}));
+    let sourceUrl=null;
+    try{
+      const base=new URL(process.env.AMO_BASE_URL);
+      if(base.protocol==='https:'&&/\.amocrm\.(ru|com)$/.test(base.hostname))sourceUrl=base.origin+'/leads/pipeline/'+pid+'/';
+    }catch{}
+    const external=(snapshot?.items||[]).filter(x=>x.pipeline_id===pid).map(x=>({...x,stale,sourceUrl,updated:snapshot.time*1000}));
     return res.json([...external,...local].sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))));
   }
   res.json(local)});
@@ -736,10 +776,14 @@ app.post('/api/public/forms/:token',async (req,res)=>{const form=await db.prepar
 app.get('/api/entity-list',auth,async (req,res)=>{
   const kind=value(req.query.kind,20),page=Number(req.query.page||1),size=Number(req.query.page_size||50),q=value(req.query.q,120),owner=value(req.query.owner_id,30),tag=value(req.query.tag,120),preset=value(req.query.preset,20),createdFrom=value(req.query.created_from,10),createdTo=value(req.query.created_to,10);
   if(!['contact','company','all'].includes(kind)||!Number.isSafeInteger(page)||page<1||page>100000||![25,50,100].includes(size)||owner&&owner!=='unassigned'&&!int(owner)||!['','no_tasks','overdue','no_deals'].includes(preset)||createdFrom&&!/^\d{4}-\d{2}-\d{2}$/.test(createdFrom)||createdTo&&!/^\d{4}-\d{2}-\d{2}$/.test(createdTo)||createdFrom&&createdTo&&createdFrom>createdTo)return fail(res,400,'Проверьте параметры списка');
+  const changedFrom=value(req.query.changed_from,10),changedTo=value(req.query.changed_to,10);
+  if([changedFrom,changedTo].some(d=>d&&!/^\d{4}-\d{2}-\d{2}$/.test(d))||changedFrom&&changedTo&&changedFrom>changedTo)return fail(res,400,'Проверьте даты изменения');
+  const zone=(await accountSettings()).time_zone;
+  const dates=[['created_at','>=',createdFrom],['created_at','<=',createdTo],['updated_at','>=',changedFrom],['updated_at','<=',changedTo]].filter(row=>row[2]);
   const pattern=`%${q}%`;
   const ownerSql=alias=>owner==='unassigned'?` AND ${alias}.owner_id IS NULL`:owner?` AND ${alias}.owner_id=?`:'';
   const tagSql=alias=>tag?` AND has_entity_tag(${alias}.tags,?)`:'';
-  const dateSql=alias=>`${createdFrom?` AND date(${alias}.created_at)>=?`:''}${createdTo?` AND date(${alias}.created_at)<=?`:''}`;
+  const dateSql=alias=>dates.map(([column,op])=>` AND (sqlite_ts(${alias}.${column}) AT TIME ZONE 'UTC' AT TIME ZONE ?)::date ${op} ?::date`).join('');
   const dealRead=req.access.sqlText('deal','read','d'),contactRead=req.access.sqlText('contact','read','c'),companyRead=req.access.sqlText('company','read','co'),taskRead=req.access.sqlText('task','read','t');
   // Each EXISTS starts from an indexed column (deals.contact_id, deal_contacts.contact_id, tasks.deal_id...).
   // An OR inside one EXISTS made SQLite scan every deal for every contact (quadratic, blocked the server).
@@ -754,7 +798,7 @@ app.get('/api/entity-list',auth,async (req,res)=>{
   const contacts=`SELECT c.id,c.name,c.company_id,COALESCE(co.name,'') company_name,c.owner_id,COALESCE(u.name,'') owner_name,c.phone,c.email,'' website,c.position,c.tags,c.created_at,(SELECT json_group_object(v.field_id,v.value) FROM custom_field_values v JOIN custom_fields f ON f.id=v.field_id AND f.entity_type='contact' WHERE v.entity_id=c.id) custom_values,'contact' _kind FROM contacts c LEFT JOIN companies co ON co.id=c.company_id AND co.deleted_at IS NULL AND (${companyRead}) LEFT JOIN users u ON u.id=c.owner_id WHERE c.deleted_at IS NULL AND (${contactRead}) AND (c.name LIKE ? OR c.email LIKE ? OR c.phone LIKE ? OR co.name LIKE ? OR c.tags LIKE ?)${ownerSql('c')}${tagSql('c')}${dateSql('c')}${presetSql(contactDeal,contactTask)}`;
   const companies=`SELECT co.id,co.name,NULL company_id,'' company_name,co.owner_id,COALESCE(u.name,'') owner_name,co.phone,co.email,co.website,'' position,co.tags,co.created_at,(SELECT json_group_object(v.field_id,v.value) FROM custom_field_values v JOIN custom_fields f ON f.id=v.field_id AND f.entity_type='company' WHERE v.entity_id=co.id) custom_values,'company' _kind FROM companies co LEFT JOIN users u ON u.id=co.owner_id WHERE co.deleted_at IS NULL AND (${companyRead}) AND (co.name LIKE ? OR co.email LIKE ? OR co.phone LIKE ? OR co.website LIKE ? OR co.tags LIKE ?)${ownerSql('co')}${tagSql('co')}${dateSql('co')}${presetSql(companyDeal,companyTask)}`;
   const sql=kind==='contact'?contacts:kind==='company'?companies:`${contacts} UNION ALL ${companies}`;
-  const branchParams=()=>[...Array(5).fill(pattern),...(owner&&owner!=='unassigned'?[Number(owner)]:[]),...(tag?[tag]:[]),...(createdFrom?[createdFrom]:[]),...(createdTo?[createdTo]:[])];
+  const branchParams=()=>[...Array(5).fill(pattern),...(owner&&owner!=='unassigned'?[Number(owner)]:[]),...(tag?[tag]:[]),...dates.flatMap(row=>[zone,row[2]])];
   const params=kind==='all'?[...branchParams(),...branchParams()]:branchParams();
   const total=(await db.prepare(`SELECT COUNT(*) n FROM (${sql})`).get(...params)).n;
   const items=await db.prepare(`SELECT * FROM (${sql}) ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?`).all(...params,size,(page-1)*size);
@@ -882,7 +926,7 @@ app.post('/api/deals/bulk',auth,async (req,res)=>{
   if(action==='stage'&&!await idExists('stages',stage))return fail(res,400,'Проверьте этап');
   if(action==='stage'&&!req.access.stageAllowed(stage))return fail(res,403,'Этап недоступен для этой роли');
   if(action==='stage'&&reason===null)return fail(res,400,'Проверьте причину отказа');
-  if(action==='stage')for(const row of rows){const ruleError=await stageRules.transitionError(row.stage_id,stage,{admin:req.user.role==='admin'});if(ruleError)return fail(res,403,ruleError)}
+  if(action==='stage')for(const row of rows){if(row.stage_id!==stage){const missing=await missingFields(stage,row.id);if(missing)return fail(res,400,missing)}const ruleError=await stageRules.transitionError(row.stage_id,stage,{admin:req.user.role==='admin'});if(ruleError)return fail(res,403,ruleError)}
   if(action==='task'&&(!required(req.body.title,500)||!await idExists('users',owner||req.user.id)||!await canAssignOwner(req,'task',owner||req.user.id,'create')))return fail(res,400,'Проверьте задачу');
   if(action==='field'){
     if(!fieldRow||fieldValue===null||fieldValue.length>5000)return fail(res,400,'Проверьте поле');
@@ -954,6 +998,8 @@ app.post('/api/deals/quick',auth,requirePermission('deal','create'),async (req,r
       if(raw.trim())extra.push([field.id,raw.trim()]);
     }
   }
+  const missing=await missingFields(stage,null,values);
+  if(missing)return fail(res,400,missing);
   const dealId=await db.transaction(async ()=>{
     let companyId=existingCompany||null,contactId=existingContact||null;
     if(companyName){companyId=(await db.prepare('INSERT INTO companies (name,owner_id,address) VALUES (?,?,?)').run(companyName,owner,address)).lastInsertRowid;await entityEvent('company',companyId,owner,'Компания создана при быстром добавлении сделки')}
@@ -967,6 +1013,22 @@ app.post('/api/deals/quick',auth,requirePermission('deal','create'),async (req,r
   res.status(201).json({id:dealId});
 });
 app.use('/api/deals/:id',auth,async (req,res,next)=>{const id=int(req.params.id);if(!await liveDeal(id))return fail(res,404,'Сделка не найдена');if(!await dealAllowed(req,id))return fail(res,403,'Нет доступа к сделке');next()});
+app.get('/api/deals/:id/history-search',auth,async(req,res)=>{
+  const term=value(req.query.q,160),id=int(req.params.id);
+  if(term.length<2)return res.json({activity:[],emails:[]});
+  const offset=Math.min(int(req.query.page)||0,10000)*50;
+  const activity=await db.prepare(`SELECT a.*,u.name author FROM activity a LEFT JOIN users u ON u.id=a.user_id
+    WHERE a.deal_id=? AND position(lower(?) in lower(a.event))>0 ORDER BY a.created_at DESC,a.id DESC LIMIT 51 OFFSET ?`).all(id,term,offset);
+  const rows=req.access.canMail('read')?await db.prepare(`${emailSelect} WHERE e.deal_id=? AND e.deleted_at IS NULL AND
+    position(lower(?) in lower(concat_ws(' ',e.subject,e.body,e.from_address)))>0 ORDER BY e.sent_at DESC,e.id DESC LIMIT 51 OFFSET ?`).all(id,term,offset):[];
+  const emails=(await hydrateEmails(db,rows.slice(0,50))).map(row=>{
+    const item=emailView(row,{preview:true});
+    const at=row.body?.toLocaleLowerCase('ru-RU').indexOf(term.toLocaleLowerCase('ru-RU'))??-1;
+    if(at>=0&&at+term.length>item.text.length)item.text='…'+row.body.slice(Math.max(0,at-90),at+term.length+90)+'…';
+    return item;
+  });
+  res.json({activity:activity.slice(0,50),emails,more:activity.length>50||rows.length>50});
+});
 app.post('/api/deals/:id/duplicate',auth,requirePermission('deal','create'),async (req,res)=>{
   const sourceId=int(req.params.id),source=await db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(sourceId);
   const stage=await db.prepare("SELECT id FROM stages WHERE pipeline_id=(SELECT pipeline_id FROM stages WHERE id=?) AND kind='active' ORDER BY sort_order,id LIMIT 1").get(source.stage_id);
@@ -975,6 +1037,7 @@ app.post('/api/deals/:id/duplicate',auth,requirePermission('deal','create'),asyn
   const contacts=await dealContactsFor(req,sourceId),contactId=contacts.some(item=>item.id===source.contact_id)?source.contact_id:contacts[0]?.id||null;
   const companyId=source.company_id&&await entityAllowed(req,'company',source.company_id)?source.company_id:null;
   const ownerId=await canAssignOwner(req,'deal',source.owner_id,'create')?source.owner_id||req.user.id:req.user.id;
+  const missing=await missingFields(stage.id,sourceId);if(missing)return fail(res,400,missing);
   const suffix=' (копия)',name=source.name.slice(0,255-suffix.length)+suffix;
   const id=await db.transaction(async ()=>{
     const created=await db.prepare('INSERT INTO deals (name,stage_id,company_id,contact_id,owner_id,amount,source,tags,description) VALUES (?,?,?,?,?,?,?,?,?)').run(name,stage.id,companyId,contactId,ownerId,source.amount,source.source,source.tags,source.description);
@@ -1031,6 +1094,12 @@ app.get('/api/dashboard',auth,async (req,res)=>{
   const latest_files=req.access.policy.files.read?await db.prepare(`SELECT a.id,a.filename,a.created_at,d.id deal_id,d.name deal_name FROM attachments a JOIN deals d ON a.entity_type='deal' AND d.id=a.entity_id WHERE d.deleted_at IS NULL AND (${dealRead}) ORDER BY a.created_at DESC,a.id DESC LIMIT 6`).all():[];
   res.json({overdue,completed,todo,without,sources,periodDealCount,managerRows,recent,events,sales_goal,latest_files});
 });
+app.post('/api/deal-pages',auth,async(req,res)=>{
+  const body=req.body||{};
+  if(!validDealFilter(body.filter)||!['all','active','won','lost','closed'].includes(body.kind)||
+    body.pipeline!=null&&!int(body.pipeline)||typeof body.search!=='string'||body.search.length>1000)return fail(res,400,'Проверьте фильтр сделок');
+  res.json(await dealPage(db,dealSelect(req),req.access.sql('deal','read','d'),req.user.id,(await accountSettings()).time_zone,body));
+});
 app.get('/api/deals',auth,async (req,res) => {
   const pid=int(req.query.pipeline_id), q=value(req.query.q,120), owner=int(req.query.owner_id);
   if (!pid) return fail(res,400,'Укажите воронку');
@@ -1067,7 +1136,7 @@ app.get('/api/deals/:id',auth,async (req,res) => {
   const tasks=await db.prepare(`SELECT t.*,u.name owner_name,cu.name completed_by_name FROM tasks t LEFT JOIN deals d ON d.id=t.deal_id LEFT JOIN contacts c ON c.id=t.contact_id LEFT JOIN companies co ON co.id=t.company_id LEFT JOIN users u ON u.id=t.owner_id LEFT JOIN users cu ON cu.id=t.completed_by WHERE t.deal_id=? AND t.deleted_at IS NULL AND ${taskScope.sql} ORDER BY t.completed_at IS NOT NULL,t.due_at`).all(deal.id,...taskScope.params);
   res.json({...deal,stage_changes:changes,can_view_mail:req.access.canMail('read'),chat:await dealChat(db,deal.id,req.user.id),stage_since:stageSince,contacts,related_activity:relatedActivity,related_deals:relatedDeals,notes:await db.prepare('SELECT n.*,u.name author FROM notes n LEFT JOIN users u ON u.id=n.user_id WHERE deal_id=? ORDER BY n.id DESC').all(deal.id),communications:await db.prepare('SELECT c.*,u.name author FROM deal_communications c LEFT JOIN users u ON u.id=c.user_id WHERE c.deal_id=? ORDER BY c.id DESC').all(deal.id),activity:await db.prepare('SELECT a.*,u.name author FROM activity a LEFT JOIN users u ON u.id=a.user_id WHERE deal_id=? ORDER BY a.created_at DESC,a.id DESC LIMIT 500').all(deal.id),tasks,custom_fields:await customFieldsFor('deal',deal.id),attachments:req.access.policy?.files?.read===true?await attachmentsFor('deal',deal.id):[],emails:req.access.canMail('read')?await dealEmails(db,deal.id):[]});
 });
-app.post('/api/deals',auth,requirePermission('deal','create'),async (req,res) => { const stage=int(req.body.stage_id), contact=int(req.body.contact_id), company=int(req.body.company_id), owner=int(req.body.owner_id)||req.user.id, money=amount(req.body.amount??0),reason=lossReason(req.body.loss_reason??''); if (!required(req.body.name,255)||!await idExists('stages',stage)||money===null||reason===null||contact&&!await idExists('contacts',contact)||company&&!await idExists('companies',company)||!await idExists('users',owner)) return fail(res,400,'Проверьте данные сделки'); if(!req.access.stageAllowed(stage))return fail(res,403,'Этап недоступен для этой роли'); if(!await canAssignOwner(req,'deal',owner,'create'))return fail(res,403,'Можно назначать только себе'); if(!await linkedEntityAllowed(req,contact,company))return fail(res,403,'Нет доступа к контакту или компании'); const r=await db.transaction(async ()=>{const created=await db.prepare('INSERT INTO deals (name,stage_id,contact_id,company_id,owner_id,amount,source,tags,description,loss_reason) VALUES (?,?,?,?,?,?,?,?,?,?)').run(req.body.name.trim(),stage,contact,company,owner,money,value(req.body.source,255),value(req.body.tags,1000),value(req.body.description,10000),await stageKind(stage)==='lost'?reason:'');if(contact)await db.prepare('INSERT OR IGNORE INTO deal_contacts (deal_id,contact_id) VALUES (?,?)').run(created.lastInsertRowid,contact);await event(created.lastInsertRowid,req.user.id,'Сделка создана');await runStageAutomation(created.lastInsertRowid,stage,owner,req.user.id);await queueDistribution(db,created.lastInsertRowid,'manual');return created})(); res.status(201).json({id:r.lastInsertRowid}); });
+app.post('/api/deals',auth,requirePermission('deal','create'),async (req,res) => { const stage=int(req.body.stage_id), contact=int(req.body.contact_id), company=int(req.body.company_id), owner=int(req.body.owner_id)||req.user.id, money=amount(req.body.amount??0),reason=lossReason(req.body.loss_reason??''); if (!required(req.body.name,255)||!await idExists('stages',stage)||money===null||reason===null||contact&&!await idExists('contacts',contact)||company&&!await idExists('companies',company)||!await idExists('users',owner)) return fail(res,400,'Проверьте данные сделки'); if(!req.access.stageAllowed(stage))return fail(res,403,'Этап недоступен для этой роли'); const missing=await missingFields(stage);if(missing)return fail(res,400,missing); if(!await canAssignOwner(req,'deal',owner,'create'))return fail(res,403,'Можно назначать только себе'); if(!await linkedEntityAllowed(req,contact,company))return fail(res,403,'Нет доступа к контакту или компании'); const r=await db.transaction(async ()=>{const created=await db.prepare('INSERT INTO deals (name,stage_id,contact_id,company_id,owner_id,amount,source,tags,description,loss_reason) VALUES (?,?,?,?,?,?,?,?,?,?)').run(req.body.name.trim(),stage,contact,company,owner,money,value(req.body.source,255),value(req.body.tags,1000),value(req.body.description,10000),await stageKind(stage)==='lost'?reason:'');if(contact)await db.prepare('INSERT OR IGNORE INTO deal_contacts (deal_id,contact_id) VALUES (?,?)').run(created.lastInsertRowid,contact);await event(created.lastInsertRowid,req.user.id,'Сделка создана');await runStageAutomation(created.lastInsertRowid,stage,owner,req.user.id);await queueDistribution(db,created.lastInsertRowid,'manual');return created})(); res.status(201).json({id:r.lastInsertRowid}); });
 app.patch('/api/deals/:id',auth,requirePermission('deal','edit'),async (req,res)=>{
   const id=int(req.params.id),old=await db.prepare('SELECT * FROM deals WHERE id=?').get(id);
   if(!old)return fail(res,404,'Сделка не найдена');
@@ -1075,7 +1144,7 @@ app.patch('/api/deals/:id',auth,requirePermission('deal','edit'),async (req,res)
   if(!required(x.name,255)||!await idExists('stages',stage)||money===null||reason===null||contact&&contact!==old.contact_id&&!await idExists('contacts',contact)||company&&company!==old.company_id&&!await idExists('companies',company)||owner&&!await idExists('users',owner))return fail(res,400,'Проверьте данные сделки');
   if(!await canAssignOwner(req,'deal',owner,'edit'))return fail(res,403,'Можно назначать только себе');
   if(contact!==old.contact_id&&contact&&!await entityAllowed(req,'contact',contact)||company!==old.company_id&&company&&!await entityAllowed(req,'company',company))return fail(res,403,'Нет доступа к контакту или компании');
-  if(stage!==old.stage_id){if(!req.access.stageAllowed(stage))return fail(res,403,'Этап недоступен для этой роли');const ruleError=await stageRules.transitionError(old.stage_id,stage,{admin:req.user.role==='admin'});if(ruleError)return fail(res,403,ruleError)}
+  if(stage!==old.stage_id){if(!req.access.stageAllowed(stage))return fail(res,403,'Этап недоступен для этой роли');const missing=await missingFields(stage,id);if(missing)return fail(res,400,missing);const ruleError=await stageRules.transitionError(old.stage_id,stage,{admin:req.user.role==='admin'});if(ruleError)return fail(res,403,ruleError)}
   const savedReason=await stageKind(stage)==='lost'?(stage!==old.stage_id&&req.body.loss_reason===undefined?'':reason):'';
   const saved={name:x.name.trim(),stage_id:stage,contact_id:contact,company_id:company,owner_id:owner,amount:money,source:value(x.source,255),tags:value(x.tags,1000),description:value(x.description,10000),loss_reason:savedReason};
   await db.transaction(async ()=>{
@@ -1142,10 +1211,10 @@ app.get('/api/tasks',auth,async (req,res) => {
   const order=paged?'t.id DESC':'t.completed_at IS NOT NULL,t.due_at IS NULL,t.due_at,t.id DESC';
   const contact=req.access.sql('contact','read','c'),dealContact=req.access.sql('contact','read','dc'),company=req.access.sql('company','read','co'),dealCompany=req.access.sql('company','read','dco'),contactCompany=req.access.sql('company','read','cco');
   const taskScope=taskReadCondition(req,{task:'t',deal:'d',contact:'c',company:'co'});
-  res.json(await db.prepare(`SELECT t.*,d.name deal_name,c.name contact_name,dc.name deal_contact_name,COALESCE(co.name,dco.name,cco.name) company_name,s.name stage_name,s.color stage_color,u.name owner_name FROM tasks t LEFT JOIN deals d ON d.id=t.deal_id LEFT JOIN contacts c ON c.id=t.contact_id AND c.deleted_at IS NULL AND (${contact.sql}) LEFT JOIN contacts dc ON dc.id=d.contact_id AND dc.deleted_at IS NULL AND (${dealContact.sql}) LEFT JOIN companies co ON co.id=t.company_id AND co.deleted_at IS NULL AND (${company.sql}) LEFT JOIN companies dco ON dco.id=d.company_id AND dco.deleted_at IS NULL AND (${dealCompany.sql}) LEFT JOIN companies cco ON cco.id=c.company_id AND cco.deleted_at IS NULL AND (${contactCompany.sql}) LEFT JOIN stages s ON s.id=d.stage_id LEFT JOIN users u ON u.id=t.owner_id WHERE t.deleted_at IS NULL AND (t.deal_id IS NULL OR d.deleted_at IS NULL) AND (t.contact_id IS NULL OR c.id IS NOT NULL) AND (t.company_id IS NULL OR co.id IS NOT NULL) AND (?='all' OR (?='done' AND t.completed_at IS NOT NULL) OR (? NOT IN ('all','done') AND t.completed_at IS NULL)) AND ${taskScope.sql}
+  res.json(await db.prepare(`SELECT t.*,d.stage_id,s.pipeline_id,d.name deal_name,c.name contact_name,dc.name deal_contact_name,COALESCE(co.name,dco.name,cco.name) company_name,s.name stage_name,s.color stage_color,u.name owner_name FROM tasks t LEFT JOIN deals d ON d.id=t.deal_id LEFT JOIN contacts c ON c.id=t.contact_id AND c.deleted_at IS NULL AND (${contact.sql}) LEFT JOIN contacts dc ON dc.id=d.contact_id AND dc.deleted_at IS NULL AND (${dealContact.sql}) LEFT JOIN companies co ON co.id=t.company_id AND co.deleted_at IS NULL AND (${company.sql}) LEFT JOIN companies dco ON dco.id=d.company_id AND dco.deleted_at IS NULL AND (${dealCompany.sql}) LEFT JOIN companies cco ON cco.id=c.company_id AND cco.deleted_at IS NULL AND (${contactCompany.sql}) LEFT JOIN stages s ON s.id=d.stage_id LEFT JOIN users u ON u.id=t.owner_id WHERE t.deleted_at IS NULL AND (t.deal_id IS NULL OR d.deleted_at IS NULL) AND (t.contact_id IS NULL OR c.id IS NOT NULL) AND (t.company_id IS NULL OR co.id IS NOT NULL) AND (?='all' OR (?='done' AND t.completed_at IS NOT NULL) OR (? NOT IN ('all','done') AND t.completed_at IS NULL)) AND ${taskScope.sql}
     ${paged&&before?'AND t.id < ?':''} ORDER BY ${order} LIMIT 1000`).all(...contact.params,...dealContact.params,...company.params,...dealCompany.params,...contactCompany.params,state,state,state,...taskScope.params,...(paged&&before?[before]:[])));
 });
-app.post('/api/tasks',auth,requirePermission('task','create'),async (req,res) => { const deal=int(req.body.deal_id),contact=int(req.body.contact_id),company=int(req.body.company_id),owner=int(req.body.owner_id)||req.user.id; if (!required(req.body.title,500)||deal&&!await idExists('deals',deal)||contact&&!await idExists('contacts',contact)||company&&!await idExists('companies',company)||company&&(deal||contact)||!await idExists('users',owner)) return fail(res,400,'Проверьте задачу'); if(!await canAssignOwner(req,'task',owner,'create'))return fail(res,403,'Можно назначать только себе');if(deal&&!await dealAllowed(req,deal))return fail(res,403,'Нет доступа к сделке');if(!await linkedEntityAllowed(req,contact,company))return fail(res,403,'Нет доступа к контакту или компании');const schedule=taskSchedule(req.body);if(!schedule)return fail(res,400,'Проверьте срок задачи'); const r=await db.prepare('INSERT INTO tasks (title,description,task_type,due_at,duration_minutes,all_day,deal_id,contact_id,company_id,owner_id) VALUES (?,?,?,?,?,?,?,?,?,?)').run(req.body.title.trim(),value(req.body.description,5000),value(req.body.task_type,50)||'Связаться',schedule.due_at,schedule.duration_minutes,schedule.all_day,deal,contact,company,owner); if (deal) await event(deal,req.user.id,'Задача создана'); res.status(201).json({id:r.lastInsertRowid}); });
+app.post('/api/tasks',auth,requirePermission('task','create'),async (req,res) => { const deal=int(req.body.deal_id),contact=int(req.body.contact_id),company=int(req.body.company_id),owner=int(req.body.owner_id)||req.user.id; if (!required(req.body.title,500)||deal&&!await idExists('deals',deal)||contact&&!await idExists('contacts',contact)||company&&!await idExists('companies',company)||company&&(deal||contact)||!await idExists('users',owner)) return fail(res,400,'Проверьте задачу'); if(!await canAssignOwner(req,'task',owner,'create'))return fail(res,403,'Можно назначать только себе');if(deal&&!await dealAllowed(req,deal))return fail(res,403,'Нет доступа к сделке');if(!await linkedEntityAllowed(req,contact,company))return fail(res,403,'Нет доступа к контакту или компании');const schedule=taskSchedule(req.body);if(!schedule)return fail(res,400,'Проверьте срок задачи'); const r=await db.prepare('INSERT INTO tasks (title,description,task_type,due_at,duration_minutes,all_day,deal_id,contact_id,company_id,owner_id,created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(req.body.title.trim(),value(req.body.description,5000),value(req.body.task_type,50)||'Связаться',schedule.due_at,schedule.duration_minutes,schedule.all_day,deal,contact,company,owner,req.user.id); if (deal) await event(deal,req.user.id,'Задача создана'); res.status(201).json({id:r.lastInsertRowid}); });
 app.post('/api/tasks/bulk',auth,async (req,res)=>{
   const ids=req.body.ids,action=req.body.action;
   if(!Array.isArray(ids)||!ids.length||ids.length>1000||ids.some(id=>!Number.isInteger(id)||id<1)||new Set(ids).size!==ids.length||!['complete','delete','owner','date','type'].includes(action))return fail(res,400,'Проверьте выбранные задачи');
@@ -1219,6 +1288,13 @@ async function boardSummary(req,pid){
   };
 }
 import {salesMovements} from './sales-movements.js';
+app.get('/api/analytics/tasks',auth,async (req,res) => {
+  if(req.access.scope('deal','read')!=='all'||req.access.scope('task','read')!=='all'||req.access.stages().length)return fail(res,403,'Аналитика доступна только при полном доступе к сделкам и задачам');
+  const pid=int(req.query.pipeline_id),from=req.query.from,to=req.query.to;
+  if(!await idExists('pipelines',pid)||typeof from!=='string'||typeof to!=='string'||!/^(\d{4})-(\d{2})-(\d{2})$/.test(from)||!/^(\d{4})-(\d{2})-(\d{2})$/.test(to)||!Number.isFinite(Date.parse(from))||!Number.isFinite(Date.parse(to))||from>to||Date.parse(to)-Date.parse(from)>366*864e5)return fail(res,400,'Проверьте период аналитики');
+  const range=[from,to],bounds=await accountRange(db,from,to,{inclusiveEnd:true});
+  res.json(await taskReport(db,taskReadCondition(req),pid,bounds,req.query,(await accountSettings()).time_zone));
+});
 app.get('/api/analytics/movements',auth,async (req,res) => {
   if(req.access.scope('deal','read')!=='all'||req.access.scope('task','read')!=='all'||req.access.stages().length)return fail(res,403,'Аналитика доступна только при полном доступе к сделкам и задачам');
   const pid=int(req.query.pipeline_id),from=req.query.from,to=req.query.to;
@@ -1255,21 +1331,10 @@ app.get('/api/analytics',auth,async (req,res) => {
     (SELECT COUNT(*) FROM tasks t JOIN deals d ON d.id=t.deal_id JOIN stages s ON s.id=d.stage_id WHERE d.deleted_at IS NULL AND t.deleted_at IS NULL AND t.owner_id=u.id AND t.completed_at IS NULL AND s.pipeline_id=?) open_tasks,
     (SELECT COALESCE(SUM(d.amount),0) FROM deals d JOIN stages s ON s.id=d.stage_id WHERE d.deleted_at IS NULL AND d.owner_id=u.id AND s.pipeline_id=? AND s.kind='won' AND sqlite_ts(d.closed_at)>=?::timestamp AND sqlite_ts(d.closed_at)<?::timestamp) won_amount
     FROM users u ORDER BY u.name`).all(pid,pid,...bounds,pid,pid,...bounds);
-  const eventPage=Math.min(100000,Math.max(0,int(req.query.eventPage)||0));
-  const eventArgs=[pid,...bounds],eventWhere=[];
-  if(req.query.eventType==='transition')eventWhere.push('h.id IS NOT NULL');
-  if(int(req.query.author)){eventWhere.push('a.user_id=?');eventArgs.push(int(req.query.author))}
-  if(value(req.query.eventSearch,150)){eventWhere.push("position(lower(?) in lower(a.event||' '||d.name))>0");eventArgs.push(value(req.query.eventSearch,150))}
-  const events=await db.prepare(`SELECT a.id,a.event,a.created_at,a.deal_id,d.name deal_name,u.name author,src.name before_stage,dst.name after_stage
-    FROM activity a JOIN deals d ON d.id=a.deal_id JOIN stages s ON s.id=d.stage_id LEFT JOIN users u ON u.id=a.user_id
-    LEFT JOIN deal_stage_changes h ON h.deal_id=a.deal_id AND h.external_event_id='amo:'||a.amo_event_id AND h.from_stage_id IS NOT NULL
-    LEFT JOIN stages src ON src.id=h.from_stage_id LEFT JOIN stages dst ON dst.id=h.to_stage_id
-    WHERE d.deleted_at IS NULL AND s.pipeline_id=? AND sqlite_ts(a.created_at)>=?::timestamp AND sqlite_ts(a.created_at)<?::timestamp
-    ${eventWhere.map(q=>' AND '+q).join('')} ORDER BY a.created_at DESC,a.id DESC LIMIT 101 OFFSET ?`).all(...eventArgs,eventPage*100);
-
+  const journal=await eventReport(db,req,pid,bounds,taskReadCondition(req));
   const sources=await db.prepare("SELECT COALESCE(NULLIF(trim(d.source),''),'Без источника') name,COUNT(*) count FROM deals d JOIN stages s ON s.id=d.stage_id WHERE d.deleted_at IS NULL AND s.pipeline_id=? GROUP BY 1 ORDER BY count DESC,name LIMIT 10").all(pid);
   const contacts=(await db.prepare('SELECT COUNT(*) n FROM contacts WHERE deleted_at IS NULL AND sqlite_ts(created_at)>=?::timestamp AND sqlite_ts(created_at)<?::timestamp').get(...bounds)).n;
-  res.json({from,to,stages:stageRows,movement,created,new_deals:newDeals,people,events:events.slice(0,100),moreEvents:events.length>100,sources,new_contacts:contacts});
+  res.json({from,to,stages:stageRows,movement,created,new_deals:newDeals,people,...journal,sources,new_contacts:contacts});
 });
 app.get('/api/export/deals.csv',auth,requirePermission('deal','export'),async (req,res) => { const view=dealSelect(req),scope=req.access.sql('deal','read','d'); const rows=await db.prepare(`${view.sql} WHERE d.deleted_at IS NULL AND (${scope.sql}) ORDER BY d.id`).all(...view.params,...scope.params); const fields=['id','name','stage_name','loss_reason','amount','company_name','contact_name','owner_name','source','tags','description']; await audit(req,'export.deals',{details:`Строк: ${rows.length}`});res.type('text/csv; charset=utf-8').set('Content-Disposition','attachment; filename="deals.csv"').send('\uFEFF'+[fields.join(','),...rows.map(r=>fields.map(f=>quoteCsvCell(r[f])).join(','))].join('\r\n')); });
 // A single import runs in one synchronous transaction, so its size is capped to keep the server responsive.

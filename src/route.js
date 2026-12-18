@@ -17,5 +17,5 @@ export function parseRoute(pathname,search=''){
   if(plugin)return {kind:'view',view:`plugin:${plugin[1]}`};
   if(path==='/'||path==='/deals')return {kind:'view',view:'deals',pipelineId:Number(new URLSearchParams(search).get('pipeline'))||null};
   const view=Object.entries(sectionPaths).find(([,value])=>value===path)?.[0];
-  return view?{kind:'view',view}:{kind:'unknown'};
+  return view?{kind:'view',view,...(view==='analytics'&&search.includes('pipeline=')?{pipelineId:Number(new URLSearchParams(search).get('pipeline'))||null}:{})}:{kind:'unknown'};
 }

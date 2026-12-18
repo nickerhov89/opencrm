@@ -575,7 +575,7 @@ export function emailView(row, {preview = false} = {}) {
 }
 export const emailSelect = 'SELECT e.*,m.email mailbox_email,u.name author FROM emails e LEFT JOIN mailboxes m ON m.id=e.mailbox_id LEFT JOIN users u ON u.id=e.user_id';
 export async function dealEmails(db, dealId) {
-  return (await hydrateEmails(db, await db.prepare(`${emailSelect} WHERE e.deal_id=? AND e.deleted_at IS NULL ORDER BY e.sent_at,e.id LIMIT 1000`).all(dealId))).map(row => emailView(row, {preview: true}));
+  return (await hydrateEmails(db, await db.prepare(`${emailSelect} WHERE e.deal_id=? AND e.deleted_at IS NULL ORDER BY e.sent_at DESC,e.id DESC LIMIT 1000`).all(dealId))).reverse().map(row => emailView(row, {preview: true}));
 }
 
 // ---------- settings and routes ----------

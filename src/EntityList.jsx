@@ -40,16 +40,16 @@ export default function EntityList({kind,search,filter={owner_id:'',tag:'',prese
   const moveDraftColumn=(key,offset)=>{const index=draftColumns.indexOf(key),target=index+offset;if(index<0||target<0||target>=draftColumns.length)return;setDraftColumns(current=>{const next=[...current];[next[index],next[target]]=[next[target],next[index]];return next})};
   const saveColumns=async()=>{setBusy(true);try{const data=await api('/me/entity-columns',{method:'PUT',body:{kind,columns:draftColumns}});setColumns(data.columns);onCloseColumns()}catch(error){onError(error)}finally{setBusy(false)}};
   useEffect(()=>{const timer=setTimeout(()=>setQuery(search),200);return()=>clearTimeout(timer)},[search]);
-  useEffect(()=>{setPage(1);setSelected([]);setResult({items:[],total:0,pages:1})},[kind,query,size,filter.owner_id,filter.tag,filter.preset,filter.created_from,filter.created_to]);
+  useEffect(()=>{setPage(1);setSelected([]);setResult({items:[],total:0,pages:1})},[kind,query,size,filter.owner_id,filter.tag,filter.preset,filter.created_from,filter.created_to,filter.changed_from,filter.changed_to]);
   useEffect(()=>{
     let active=true;
     setLoading(true);
-    api(`/entity-list?kind=${kind}&page=${page}&page_size=${size}&q=${encodeURIComponent(query)}&owner_id=${encodeURIComponent(filter.owner_id)}&tag=${encodeURIComponent(filter.tag)}&preset=${encodeURIComponent(filter.preset)}&created_from=${encodeURIComponent(filter.created_from)}&created_to=${encodeURIComponent(filter.created_to)}`)
+    api(`/entity-list?kind=${kind}&page=${page}&page_size=${size}&q=${encodeURIComponent(query)}&owner_id=${encodeURIComponent(filter.owner_id)}&tag=${encodeURIComponent(filter.tag)}&preset=${encodeURIComponent(filter.preset)}&created_from=${encodeURIComponent(filter.created_from)}&created_to=${encodeURIComponent(filter.created_to)}&changed_from=${encodeURIComponent(filter.changed_from||"")}&changed_to=${encodeURIComponent(filter.changed_to||"")}`)
       .then(data=>{if(active){setResult(data);onCount(data.total)}})
       .catch(error=>{if(active)onError(error)})
       .finally(()=>{if(active)setLoading(false)});
     return()=>{active=false};
-  },[kind,query,page,size,filter.owner_id,filter.tag,filter.preset,filter.created_from,filter.created_to,reloadToken,reload]);
+  },[kind,query,page,size,filter.owner_id,filter.tag,filter.preset,filter.created_from,filter.created_to,filter.changed_from,filter.changed_to,reloadToken,reload]);
   const selectPage=next=>{setPage(next);setSelected([])};
   const openField=async()=>{try{const options=await api('/custom-fields?entity_type='+kind);if(!options.length){onError(new Error('Сначала создайте дополнительное поле в настройках'));return}setFields(options);setFieldId(String(options[0].id));setFieldValue('');setFieldOpen(true)}catch(error){onError(error)}};
   const saveField=async()=>{setBusy(true);try{await api('/entities/bulk-field',{method:'POST',body:{kind,ids:selected,field_id:Number(fieldId),value:fieldValue}});setSelected([]);setFieldOpen(false);setReload(value=>value+1)}catch(error){onError(error)}finally{setBusy(false)}};
