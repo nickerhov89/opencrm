@@ -1,0 +1,14 @@
+.personal-lists{flex:1;min-height:0;overflow:auto;padding:18px 26px;font-size:13px}
+.personal-lists header{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.personal-lists h2{font-size:18px;margin:0 12px 0 0}
+.personal-lists fieldset{padding:0;border:none}
+.personal-lists :is(input,select,button){color:inherit;background:transparent;border:1px solid #8d9da966;border-radius:3px;padding:8px}
+.personal-lists .blue-btn{background:#4e94df;color:white}
+.personal-lists button:hover{border-color:#4e94df}
+.personal-lists table{border-collapse:collapse}
+.personal-lists :is(th,td){border:1px solid #8d9da966;white-space:nowrap}
+.personal-lists table :is(input,button){border:1px solid transparent}
+.personal-lists td input{width:100%;min-width:175px}
+.personal-lists th input{font-weight:bold}
+.personal-lists th{background:#859ab31a}
+.personal-lists button:disabled{opacity:.6}

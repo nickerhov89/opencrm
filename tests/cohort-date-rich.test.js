@@ -23,6 +23,12 @@ test('cohort: real visits, skipped stages, re-entry, cycle and incomplete seeds'
  const deals=[1,2,3].map(id=>({id,created_at:'2026-01-01 00:00:00'}));
  const entry=(id,deal,to,from,day,origin='native')=>({id,deal_id:deal,to_stage_id:to,from_stage_id:from,changed_at:`2026-01-0${day} 00:00:00`,origin});
  const changes=[entry(1,1,1,null,1),entry(2,1,2,1,2),entry(3,1,3,2,3),entry(4,2,1,null,1),entry(5,2,3,1,4),entry(6,3,2,null,1,'unknown')];
+ const direct={stage:2,metric:'direct',items:[]},later={stage:2,metric:'converted',items:[]};
+ const extra=[...changes,entry(7,2,2,3,5)];
+ cohortReport(deals,extra,stages,'2026-02-01T00:00:00Z',direct);
+ cohortReport(deals,extra,stages,'2026-02-01T00:00:00Z',later);
+ assert.deepEqual(direct.items.map(r=>r.id),[1]);
+ assert.deepEqual(later.items.map(r=>r.id),[1,2]);
  const report=cohortReport(deals,changes,stages,'2026-02-01T00:00:00Z');assert.equal(report.cohort_size,3);assert.equal(report.won,2);assert.equal(report.stages.find(s=>s.id===2).reached,1);assert.equal(report.stages.find(s=>s.id===2).conversion,.5);assert.equal(report.cycle.average_days,2.5);assert.equal(report.cycle.median_days,2.5);assert.equal(report.coverage.complete,2);
 });
 
