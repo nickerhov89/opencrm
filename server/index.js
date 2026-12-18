@@ -665,15 +665,49 @@ const attachmentQuota=async (userId,size)=>{
   if(own+size>mb('ATTACHMENT_USER_QUOTA_MB',2048))return 'Превышена ваша квота на файлы. Удалите ненужные записи или обратитесь к администратору';
   return null;
 };
+// Статус отражает последнее сообщение в канале, без отметки прочтения или отправки.
+app.get('/api/dialogs',auth,async(req,res)=>{
+  const access=req.access.sql('deal','read','d');
+  const args=[...access.params],conditions=[];
+  if(req.query.mine==='1'){conditions.push('owner_id=?');args.push(req.user.id)}
+  if(req.query.waiting==='1')conditions.push("direction='incoming'");
+  if(value(req.query.q,120)){conditions.push("position(lower(?) in lower(concat_ws(' ',name,channel,body)))>0");args.push(value(req.query.q,120))}
+  const page=Math.max(0,Math.min(int(req.query.page)||0,100000));
+  const rows=await db.prepare(`WITH ranked AS (
+    SELECT m.id,m.deal_id,d.name,d.owner_id,u.name owner,m.direction,m.created_at,
+      coalesce(nullif(trim(m.subject),''),'Сообщение') channel,m.body,
+      row_number() OVER(PARTITION BY m.deal_id,coalesce(nullif(trim(m.subject),''),'Сообщение') ORDER BY sqlite_ts(m.created_at) DESC,m.id DESC) position_no
+    FROM deal_communications m JOIN deals d ON d.id=m.deal_id LEFT JOIN users u ON u.id=d.owner_id
+    WHERE d.deleted_at IS NULL AND m.kind='message' AND (${access.sql})
+  ) SELECT id,deal_id,name,owner,channel,direction,created_at,left(body,350) preview
+    FROM ranked WHERE position_no=1 ${conditions.map(c=>' AND '+c).join('')}
+    ORDER BY sqlite_ts(created_at) DESC,id DESC LIMIT 51 OFFSET ?`).all(...args,page*50);
+  res.json({items:rows.slice(0,50),more:rows.length>50});
+});
+app.patch('/api/attachments/:id/name',auth,async(req,res)=>{
+  const row=await db.prepare('SELECT * FROM attachments WHERE id=?').get(int(req.params.id));
+  if(!row||!await fileParentAllowed(req,'upload',row.entity_type,row.entity_id)||!(req.user.role==='admin'||row.user_id===req.user.id))return fail(res,404,'Файл недоступен');
+  const name=String(req.body.filename||'').trim();
+  const extension=n=>n.includes('.')?n.slice(n.lastIndexOf('.')).toLowerCase():'';
+  if(!name||name.length>255||/[\\/\x00-\x1f\x7f]/.test(name)||/^\.+$/.test(name)||extension(row.filename)!==extension(name))return fail(res,400,'Проверьте имя и сохраните расширение файла');
+  const changed=await db.prepare('UPDATE attachments SET filename=? WHERE id=? AND filename=? AND entity_id=? AND entity_type=?').run(name,row.id,row.filename,row.entity_id,row.entity_type);
+  if(!changed.changes)return fail(res,409,'Файл изменился, обновите список');
+  res.json({ok:true});
+});
 app.get('/api/files',auth,async (req,res)=>{
   const page=Math.max(1,int(req.query.page)||1),size=[25,50,100].includes(Number(req.query.page_size))?Number(req.query.page_size):50,q=value(req.query.q,100).toLowerCase();
   const kind=value(req.query.kind,20)||'all';if(!['all','deal','contact','company'].includes(kind))return fail(res,400,'Неизвестный тип файла');
   if(req.access.policy?.files?.read!==true)return fail(res,403,'Нет доступа к файлам');
   const fileDeal=req.access.sql('deal','read','d'),fileContact=req.access.sql('contact','read','c'),fileCompany=req.access.sql('company','read','co');
-  const from=`FROM attachments a LEFT JOIN users u ON u.id=a.user_id LEFT JOIN deals d ON a.entity_type='deal' AND d.id=a.entity_id LEFT JOIN contacts c ON a.entity_type='contact' AND c.id=a.entity_id LEFT JOIN companies co ON a.entity_type='company' AND co.id=a.entity_id WHERE ((a.entity_type='deal' AND d.deleted_at IS NULL AND d.id IS NOT NULL AND (${fileDeal.sql})) OR (a.entity_type='contact' AND c.deleted_at IS NULL AND c.id IS NOT NULL AND (${fileContact.sql})) OR (a.entity_type='company' AND co.deleted_at IS NULL AND co.id IS NOT NULL AND (${fileCompany.sql}))) AND (?='all' OR a.entity_type=?) AND (lower(a.filename) LIKE ? OR lower(COALESCE(d.name,c.name,co.name,'')) LIKE ?)`;
-  const params=[...fileDeal.params,...fileContact.params,...fileCompany.params,kind,kind,`%${q}%`,`%${q}%`],total=(await db.prepare(`SELECT COUNT(*) n ${from}`).get(...params)).n;
-  const items=await db.prepare(`SELECT a.id,a.filename,a.mime_type,a.byte_size,a.created_at,a.entity_type,a.entity_id,u.name author,COALESCE(d.name,c.name,co.name) entity_name ${from} ORDER BY a.id DESC LIMIT ? OFFSET ?`).all(...params,size,(page-1)*size);
-  res.json({items,total,page,page_size:size,pages:Math.max(1,Math.ceil(total/size))});
+  const from=`FROM attachments a LEFT JOIN users u ON u.id=a.user_id LEFT JOIN deals d ON a.entity_type='deal' AND d.id=a.entity_id LEFT JOIN contacts c ON a.entity_type='contact' AND c.id=a.entity_id LEFT JOIN companies co ON a.entity_type='company' AND co.id=a.entity_id LEFT JOIN users o ON o.id=COALESCE(d.owner_id,c.owner_id,co.owner_id) WHERE ((a.entity_type='deal' AND d.deleted_at IS NULL AND d.id IS NOT NULL AND (${fileDeal.sql})) OR (a.entity_type='contact' AND c.deleted_at IS NULL AND c.id IS NOT NULL AND (${fileContact.sql})) OR (a.entity_type='company' AND co.deleted_at IS NULL AND co.id IS NOT NULL AND (${fileCompany.sql}))) AND (?='all' OR a.entity_type=?) AND (lower(a.filename) LIKE ? OR lower(COALESCE(d.name,c.name,co.name,'')) LIKE ?)`;
+  const params=[...fileDeal.params,...fileContact.params,...fileCompany.params,kind,kind,`%${q}%`,`%${q}%`];
+  const {n:total,bytes}=await db.prepare(`SELECT COUNT(*) n,COALESCE(SUM(a.byte_size),0) bytes ${from}`).get(...params);
+  const items=await db.prepare(`SELECT a.id,a.filename,a.mime_type,a.byte_size,a.created_at,a.entity_type,a.entity_id,a.user_id,d.stage_id,COALESCE(d.owner_id,c.owner_id,co.owner_id) owner_id,o.group_id,u.name author,COALESCE(d.name,c.name,co.name) entity_name ${from} ORDER BY a.id DESC LIMIT ? OFFSET ?`).all(...params,size,(page-1)*size);
+  for(const item of items){
+    item.canRename=(req.user.role==='admin'||item.user_id===req.user.id)&&req.access.canFile('upload',item.entity_type,{ownerId:item.owner_id,ownerGroupId:item.group_id,stageId:item.stage_id});
+    delete item.user_id;delete item.owner_id;delete item.stage_id;delete item.group_id;
+  }
+  res.json({items,total,bytes,page,page_size:size,pages:Math.max(1,Math.ceil(total/size))});
 });
 app.get('/api/file-targets',auth,async (req,res)=>{
   const kind=value(req.query.kind,20),q=value(req.query.q,100).toLowerCase();if(!['deal','contact','company'].includes(kind))return fail(res,400,'Неизвестный тип записи');
