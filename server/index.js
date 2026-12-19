@@ -702,11 +702,16 @@ const attachmentQuota=async (userId,size)=>{
 // Статус отражает последнее сообщение в канале, без отметки прочтения или отправки.
 app.get('/api/dialogs',auth,async(req,res)=>{
   const access=req.access.sql('deal','read','d');
+  const thread=req.query.deal_id!==undefined;
+  const dealId=int(req.query.deal_id);
+  if(thread&&(!dealId||!['amo','local'].includes(req.query.source)||!value(req.query.channel,255)))return fail(res,400,'Проверьте сделку и канал');
   const args=[...access.params],conditions=[];
+  if(thread){conditions.push('deal_id=? AND channel=?');args.push(dealId,value(req.query.channel,255))}
   if(['amo','local'].includes(req.query.source)){conditions.push('source=?');args.push(req.query.source)}
   if(req.query.mine==='1'){conditions.push('owner_id=?');args.push(req.user.id)}
   if(req.query.waiting==='1')conditions.push("direction='incoming'");
-  if(value(req.query.q,120)){conditions.push("position(lower(?) in lower(concat_ws(' ',name,channel,body)))>0");args.push(value(req.query.q,120))}
+  const search=value(req.query.q,120);
+  if(search){conditions.push(thread?"position(lower(?) in lower(concat_ws(' ',name,channel,body)))>0":"matched");if(thread)args.push(search);else args.unshift(search)}
   const page=Math.max(0,Math.min(int(req.query.page)||0,100000));
   const rows=await db.prepare(`WITH messages AS (
     SELECT id,deal_id,direction,created_at,subject,body,'local' AS source
@@ -718,11 +723,12 @@ app.get('/api/dialogs',auth,async(req,res)=>{
   ), ranked AS (
     SELECT m.id,m.source,m.deal_id,d.name,d.owner_id,u.name owner,m.direction,m.created_at,
       coalesce(nullif(trim(m.subject),''),'Сообщение') channel,m.body,
+      ${search&&!thread?"bool_or(position(lower(?) in lower(concat_ws(' ',d.name,m.subject,m.body)))>0) OVER (PARTITION BY m.deal_id,m.source,coalesce(nullif(trim(m.subject),''),'Сообщение')) matched,":''}
       row_number() OVER(PARTITION BY m.deal_id,m.source,coalesce(nullif(trim(m.subject),''),'Сообщение') ORDER BY sqlite_ts(m.created_at) DESC,m.id DESC) position_no
     FROM messages m JOIN deals d ON d.id=m.deal_id LEFT JOIN users u ON u.id=d.owner_id
     WHERE d.deleted_at IS NULL AND (${access.sql})
-  ) SELECT id,source,deal_id,name,owner,channel,direction,created_at,left(body,350) preview
-    FROM ranked WHERE position_no=1 ${conditions.map(c=>' AND '+c).join('')}
+  ) SELECT id,source,deal_id,name,owner,channel,direction,created_at,${thread?'body':'left(body,350)'} preview
+    FROM ranked WHERE ${thread?'TRUE':'position_no=1'} ${conditions.map(c=>' AND '+c).join('')}
     ORDER BY sqlite_ts(created_at) DESC,id DESC,source LIMIT 51 OFFSET ?`).all(...args,page*50);
   res.json({items:rows.slice(0,50),more:rows.length>50});
 });
