@@ -30,8 +30,10 @@ async function load(path, options = {}) {
 // Analytics → Звонки: incoming and outgoing calls of each employee, and the latest calls.
 export function CallsReport({from, to, revision, onDeal, onEntity,users=[]}) {
   const [employee,setEmployee]=useState(''),[result,setResult]=useState(''),[page,setPage]=useState(0);
+  const [chartDirection,setChartDirection]=useState(false);
   const [basis, setBasis] = useState('count'), [direction, setDirection] = useState(''), [playing, setPlaying] = useState('');
   const params = new URLSearchParams({from, to,employee,result,page});
+  if(chartDirection)params.set('chart_direction','1');
   if (direction) params.set('direction', direction);
   const {report, error} = useAnalyticsReport('/api/reports/calls?' + params, revision);
   if (error) return <div className="analytics-error" role="alert">{error}</div>;
@@ -43,7 +45,9 @@ export function CallsReport({from, to, revision, onDeal, onEntity,users=[]}) {
   return <>
     <div className="sales-controls">
       <select aria-label="Сотрудник" value={employee} onChange={e=>{setEmployee(e.target.value);setPage(0)}}><option value="">Все сотрудники</option><option value="none">Без сотрудника</option>{users.map(u=><option key={u.id} value={u.id}>{u.name}</option>)}</select>
-      <select aria-label="Результат" value={result} onChange={e=>{setResult(e.target.value);setPage(0)}}><option value="">Все результаты</option>{report.results.map(r=><option key={r} value={r}>{r}</option>)}</select>
+      <select aria-label="Направление звонка" value={direction} onChange={e=>{setDirection(e.target.value);setPage(0)}}><option value="">Все направления</option><option value="incoming">Входящие</option><option value="outgoing">Исходящие</option></select>
+      <label><input type="checkbox" checked={chartDirection} onChange={e=>setChartDirection(e.target.checked)}/> Учитывать направление в диаграмме и итогах</label>
+      <select aria-label="Результат"  value={result} onChange={e=>{setResult(e.target.value);setPage(0)}}><option value="">Все результаты</option>{report.results.map(r=><option key={r} value={r}>{r}</option>)}</select>
     </div>
     <div className="analytics-section-heading"><h2>ЗВОНКИ</h2><span>Входящие и исходящие звонки сотрудников за период: из amoCRM, записанные в сделках и из Mango Office</span></div>
     <section className="analytics-white calls-chart">

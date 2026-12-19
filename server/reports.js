@@ -65,7 +65,7 @@ export function registerReports(app, db, {auth, admin, audit}) {
     const direction = ['incoming', 'outgoing'].includes(req.query.direction) ? req.query.direction : '';
     const allCalls = await calls(...range);
     const results = [...new Set(allCalls.map(row=>row.result).filter(Boolean))].sort();
-    const rows = allCalls.filter(row=>(!req.query.employee||String(row.user_id??'none')===req.query.employee)
+    const rows = allCalls.filter(row=>(req.query.chart_direction!=='1'||!direction||row.direction===direction)&&(!req.query.employee||String(row.user_id??'none')===req.query.employee)
       &&(!req.query.result||row.result===req.query.result));
     const page=Math.min(100000,Math.max(0,parseInt(req.query.page,10)||0));
     const users = new Map((await db.prepare('SELECT id,name FROM users').all()).map(user => [Number(user.id), user.name]));

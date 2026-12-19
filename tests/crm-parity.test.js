@@ -119,10 +119,18 @@ test('CRM parity: profiles, scoped linked history, conversations, attachments, t
  const time=Date.now()+10000;assert.equal(await processAutomations(db,{now:()=>time}),4);
  const job=(await call('/automation-runs'))[0];assert.equal(job.status,'done');assert.equal(job.next_action,4);assert.equal((await call('/deals/'+robotDeal.id)).source,'Робот');
  assert.equal(await processAutomations(db,{now:()=>time}),0);const result=JSON.parse(job.result_json);assert.ok(result[3].deal_id);
- assert.equal((await call('/deals/'+result[3].deal_id)).renewals[0].id,robotDeal.id);
+ await call('/deals/'+robotDeal.id+'/communications','POST',{kind:'message',direction:'incoming',body:'Вопрос о продлении'},201);
+ const linked=(await call('/deals/'+result[3].deal_id)).renewals[0];
+ assert.equal(linked.id,robotDeal.id);
+ assert.equal(linked.messages[0].body,'Вопрос о продлении');
  const instant=await db.prepare('SELECT due_at FROM tasks WHERE id=?').get(result[1].task_id);
  assert.ok(Math.abs(Date.parse(instant.due_at)-Date.now())<60000);
  const moveRule=await call('/automation-rules','POST',{name:'Возврат',event:'deal.stage_entered',pipeline_id:pipeline.id,stage_id:active[1].id,delay_minutes:2,actions:[{type:'move_stage',stage_id:active[0].id}]});
+ const {inShift}=await import('../server/automations.js');
+ const week=[['09:00','18:00'],null,null,null,null,null,null];
+ assert.equal(inShift(week,1,'09:00'),true);
+ assert.equal(inShift(week,1,'18:01'),false);
+ assert.equal(inShift(week,7,'12:00'),false);
  const {enqueueAutomation}=await import('../server/automations.js');
  await enqueueAutomation(db,result[3].deal_id,'deal.stage_entered','manual-test');
  await db.prepare('DELETE FROM automation_runs WHERE rule_id=? AND event_key=?').run(rule.id,'manual-test');
@@ -137,6 +145,8 @@ test('CRM parity: profiles, scoped linked history, conversations, attachments, t
  }
  assert.deepEqual(await db.prepare('SELECT owner_id FROM automation_assignments WHERE rule_id=?').all(weighted.id),[{owner_id:member.id}]);
  assert.equal((await call('/deals/'+robotDeal.id)).owner_id,member.id);
+ const log=await call('/automation-assignments?days=7');
+ assert.equal(log.rows.filter(r=>r.rule_id===weighted.id&&r.reason==='weight').length,1);
  const failingRule=await call('/automation-rules','POST',{name:'Возобновление',pipeline_id:pipeline.id,event:'deal.created',conditions:[],actions:[{type:'add_note',text:'Единственная заметка'},{type:'create_task',text:'После ошибки',owner_id:member.id}]});
  const failedDeal=await makeDeal(admin.id);await processAutomations(db,{now:()=>time,limit:5});
  await db.prepare('UPDATE users SET disabled_at=now_text() WHERE id=?').run(member.id);
