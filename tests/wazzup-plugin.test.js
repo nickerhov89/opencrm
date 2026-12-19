@@ -15,7 +15,9 @@ test('Wazzup: packaged plugin, authenticated inbox, ACL, idempotent reply, recei
  try{
   const admin=await request('/setup','POST',{name:'Админ',email:'admin@example.test',password:'test-password-123'}),adminCookie=cookie;
   const zip=writeZip(['plugin.json','server.js','media.js','bot.js','client/index.js'].map(name=>({name,data:readFileSync(new URL('../examples/plugins/wazzup/'+name,import.meta.url))})));
-  await request('/admin/plugins','POST',zip,201,{'X-Confirm-Password':'test-password-123'});const configured=await request('/admin/plugins/wazzup','PATCH',{settings});assert.ok(!JSON.stringify(configured).includes(settings.api_key));assert.equal((await request('/admin/plugins/wazzup','PATCH',{enabled:true})).status,'active');
+  await request('/admin/plugins','POST',zip,201,{'X-Confirm-Password':'test-password-123'});const statusBefore=await request('/admin/plugins/readiness');
+  assert.ok(statusBefore.find(r=>r.id==='wazzup').missing.length>0);
+  const configured=await request('/admin/plugins/wazzup','PATCH',{settings});assert.ok(!JSON.stringify(configured).includes(settings.api_key));assert.equal((await request('/admin/plugins/wazzup','PATCH',{enabled:true})).status,'active');
   const pipeline=(await request('/pipelines'))[0],stage=(await request('/stages?pipeline_id='+pipeline.id))[0];
   const contact=await request('/contacts','POST',{name:'Клиент',phone:'+7 900 111-22-33'},201);const deal=await request('/deals','POST',{name:'Заявка',stage_id:stage.id,contact_id:contact.id},201);
   const message={messages:[{messageId:'incoming-test',channelId:'channel-test',chatType:'whatsapp',chatId:'79001112233',text:'Здравствуйте',isEcho:false}]};

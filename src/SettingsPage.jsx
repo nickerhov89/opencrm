@@ -49,7 +49,7 @@ export default function SettingsPage({initialSection,auth,users,groups,pipelines
       {section==='quality'&&isAdmin&&<DataQualitySettings api={api} onError={onError}/>}
       {section==='automations'&&isAdmin&&<AutomationSettings api={api} onError={onError} pipelines={pipelines} users={users} customFields={customFields}/>}
       {section==='distribution'&&isAdmin&&<DistributionSettings api={api} onError={onError} users={users} pipelines={pipelines} customFields={customFields}/>}
-      {section==='integrations'&&isAdmin&&<IntegrationSettings api={api} onError={onError}/>}
+      {section==='integrations'&&isAdmin&&<IntegrationSettings api={api} onError={onError} openPlugins={()=>setSection('plugins')}/>}
       {section==='security'&&<SecuritySettings auth={auth} api={api} onError={onError} onAuthChange={onAuthChange}/>}
       {section==='plugins'&&isAdmin&&<PluginSettings api={api} onError={onError}/>}
       {section==='audit'&&isAdmin&&<AuditLog api={api} onError={onError}/>}

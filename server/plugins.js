@@ -405,11 +405,27 @@ export function registerPlugins(app, db, {auth, admin, audit = async () => {}, c
   });
 
   const bundledRoot=fileURLToPath(new URL('../examples/plugins/',import.meta.url));
-  const catalog=()=>['wazzup'].flatMap(id=>{const file=join(bundledRoot,id,'plugin.json');if(!existsSync(file))return [];try{const m=JSON.parse(readFileSync(file,'utf8'));return [{id:m.id,name:m.name,version:m.version}]}catch{return []}});
+  const catalog=()=>['wazzup','mango-office'].flatMap(id=>{const file=join(bundledRoot,id,'plugin.json');if(!existsSync(file))return [];try{const m=JSON.parse(readFileSync(file,'utf8'));return [{id:m.id,name:m.name,version:m.version}]}catch{return []}});
   app.get('/api/admin/plugins/catalog/:id/archive',auth,admin,(req,res)=>{
     if(!catalog().some(item=>item.id===req.params.id))return res.status(404).json({error:'Пакет не найден'});
     const base=join(bundledRoot,req.params.id),files=['plugin.json','server.js','media.js','bot.js','client/index.js'].filter(name=>existsSync(join(base,name))).map(name=>({name,data:readFileSync(join(base,name))}));
     res.type('application/zip').send(writeZip(files));
+  });
+  app.get('/api/admin/plugins/readiness', auth, admin, async (_req,res)=>{
+    const installed=await discover();
+    const result=[];
+    for(const id of ['wazzup','mango-office']){
+      const item=installed.find(p=>p.id===id);
+      const info=item?await view(item):null;
+      const missing=(info?.settings_schema||[]).filter(field=>field.required&&(
+        field.type==='password'?!info.secrets_set.includes(field.key):!String(info.settings[field.key]??'').trim()
+      )).map(field=>field.label);
+      const warnings=[];
+      if(info?.settings&&id==='mango-office'&&!info.settings.employees?.trim())warnings.push('Не заданы внутренние номера сотрудников');
+      if(info?.settings&&id==='wazzup'&&!info.settings.public_origin?.trim())warnings.push('Не указан публичный адрес для файлов');
+      result.push({id,status:info?.status||'absent',missing,warnings,bundled:catalog().some(p=>p.id===id)});
+    }
+    res.json(result);
   });
   app.get('/api/admin/plugins', auth, admin, async (_req, res) => {
     const items = [];
