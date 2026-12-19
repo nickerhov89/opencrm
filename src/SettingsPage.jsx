@@ -21,7 +21,7 @@ const entityNames={deal:'Сделки',contact:'Контакты',company:'Ко�
 const fieldNames={text:'Текст',number:'Число',date:'Дата',url:'Ссылка',select:'Список'};
 
 export default function SettingsPage({initialSection,auth,users,groups,pipelines,pipeline,stages,customFields,api,onError,onAccountChange,onRefresh,onMenu,onAddCustomField,onEditCustomField,onAddUser,onEditUser,onAddPipeline,onEditPipeline,onAddStage,onEditStage,onLogout,onAuthChange}) {
-  const [section,setSection]=useState(initialSection||'general');
+  const [section,setSection]=useState(initialSection==='task-trash'?'trash':initialSection||'general');
   const [account,setAccount]=useState('OpenCRM');
   const [draft,setDraft]=useState('OpenCRM');
   const [zone,setZone]=useState('Europe/Moscow'),[savedZone,setSavedZone]=useState('Europe/Moscow');
@@ -53,7 +53,7 @@ export default function SettingsPage({initialSection,auth,users,groups,pipelines
       {section==='security'&&<SecuritySettings auth={auth} api={api} onError={onError} onAuthChange={onAuthChange}/>}
       {section==='plugins'&&isAdmin&&<PluginSettings api={api} onError={onError}/>}
       {section==='audit'&&isAdmin&&<AuditLog api={api} onError={onError}/>}
-      {section==='trash'&&<TrashDeals api={api} isAdmin={isAdmin} onError={onError} onRefresh={onRefresh}/>}
+      {section==='trash'&&<TrashDeals initialKind={initialSection==='task-trash'?'task':'deal'} api={api} isAdmin={isAdmin} onError={onError} onRefresh={onRefresh}/>}
     </div>
   </div>;
 }

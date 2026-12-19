@@ -3,12 +3,12 @@ import './detail-split.css';
 
 const widthKey = 'opencrm.detailLeftWidth';
 
-export function useDetailSplit() {
+export function useDetailSplit(defaultWidth=420) {
   const [leftWidth, setLeftWidth] = useState(() => {
     try {
       const saved = Number(localStorage.getItem(widthKey) ?? localStorage.getItem('opencrm.dealLeftWidth'));
-      return saved >= 320 && saved <= 760 ? saved : 420;
-    } catch { return 420; }
+      return saved >= 320 && saved <= 760 ? saved : defaultWidth;
+    } catch { return defaultWidth; }
   });
   const layoutRef = useRef(null);
   const resizingRef = useRef(false);

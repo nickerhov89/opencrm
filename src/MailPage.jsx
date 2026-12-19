@@ -142,6 +142,11 @@ export default function MailPage({api,auth,summary,openRequest,onOpenDeal,onSett
   }
   const mailboxes=summary?.mailboxes||[],senders=summary?.send_mailboxes||[],canSend=!!summary?.can_send&&senders.length>0;
   return <div className="mail-page">
+    <aside className="mail-navigation"><h2>ПОЧТА</h2>
+     <button className={!mailboxId&&folder==='inbox'?'selected':''} onClick={()=>{closeLetter();setFolder('inbox');setMailboxId('')}}>Все входящие <span>{summary?.unread||''}</span></button>
+     {mailboxes.map(box=><button key={box.id} title={box.email} className={String(box.id)===String(mailboxId)?'selected':''} onClick={()=>{closeLetter();setFolder('inbox');setMailboxId(String(box.id))}}>{box.email}</button>)}
+     <hr/>{folders.slice(1).map(([id,label])=><button key={id} className={folder===id?'selected':''} onClick={()=>{closeLetter();setFolder(id)}}>{label}</button>)}
+    </aside>
     <header className="topbar mail-topbar">
       <button className="hamburger" onClick={onMenu}><Menu size={23}/></button>
       <div className="top-title">ПОЧТА</div>

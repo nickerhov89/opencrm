@@ -66,6 +66,9 @@ test('CRM parity: profiles, scoped linked history, conversations, attachments, t
  assert.ok(Array.isArray((await call(reportUrl+'pipeline')).forecast));
  assert.ok(Array.isArray((await call(reportUrl+'summary')).breakdown.tasks));
  assert.ok((await call(reportUrl+'people&all=1')).staff.some(s=>s.id===admin.id));
+ const transitions=(await call(reportUrl+'events&eventType=transition')).events.filter(e=>e.deal_id===own.id);
+ assert.equal(transitions.length,2);
+ assert.ok(transitions.some(e=>e.before_stage===active[0].name&&e.after_stage===active[1].name));
  const current=await call('/analytics?pipeline_id='+pipeline.id+'&from='+today+'&to='+today);assert.equal(Number(current.movement.find(stage=>stage.id===active[0].id).advanced),1);assert.equal(Number(current.movement.find(stage=>stage.id===active[1].id).lost),1);
  // Native merging preserves links and redirects writes validated against old IDs.
  const sourceContact=await call('/contacts','POST',{name:'Дубль',phone:'+7000111',email:'source@example.test'},201),targetContact=await call('/contacts','POST',{name:'Основной',phone:'+7000222',email:'target@example.test'},201);

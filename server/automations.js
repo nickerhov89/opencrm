@@ -185,7 +185,9 @@ export async function processAutomations(db,{now=Date.now,limit=100}={}){
     results.push(result);
     const next=job.next_action+1;
     await db.prepare("UPDATE automation_runs SET next_action=?,status=?,result_json=?,attempts=0,error='' WHERE id=?").run(next,next>=plan.length?'done':'pending',JSON.stringify(results),job.id);
-    await db.prepare('INSERT INTO activity(deal_id,event) VALUES (?,?)').run(deal.id,'Робот #'+job.rule_id+': '+plan[job.next_action].type);
+    const changed=action.type==='move_stage'&&!result.unchanged;
+    const transition=changed?await db.prepare("SELECT id FROM deal_stage_changes WHERE deal_id=? AND origin='native' AND changed_at=now_text() ORDER BY id DESC LIMIT 1").get(deal.id):null;
+    await db.prepare('INSERT INTO activity(deal_id,event,stage_change_id) VALUES (?,?,?)').run(deal.id,'Робот #'+job.rule_id+': '+action.type,transition?.id??null);
     return true;
    })();if(!worked)break;processed++;
   }catch(error){if(!claimed)throw error;await db.prepare("UPDATE automation_runs SET attempts=attempts+1,status=CASE WHEN attempts>=4 THEN 'error' ELSE 'pending' END,next_attempt_at=?,error=? WHERE id=? AND status='pending' AND next_action=?").run(now()+60000,String(error.message).slice(0,500),claimed.id,claimed.index)}
