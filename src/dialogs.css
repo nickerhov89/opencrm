@@ -14,3 +14,8 @@
 [data-theme=dark] .dialogs-page .dialog-preview:hover{background:#304554}
 [data-theme=dark] .dialog-preview b{color:#96cafc}
 [data-theme=dark] .dialog-preview span:last-child{color:#e2ebf4}
+
+.dialog-item{border-left:3px solid #6b9cc8;margin:12px 24px;padding:12px 16px;background:#619dd812;max-width:78%;width:fit-content;overflow-wrap:anywhere}
+.dialog-item.outgoing{margin-left:auto;border-color:#56af95;background:#56af9517}
+.dialog-item div{white-space:pre-wrap;margin-top:6px;line-height:1.5}
+.dialog-item time{font-size:12px;opacity:.8}

@@ -417,6 +417,12 @@ test('первый вход, роли, сделка, задача и журна�
     }
     assert.equal((await request('/dialogs?q=demo-channel')).items.length,1);
     assert.equal((await request('/dialogs?source=amo&q=demo-channel')).items.length,0);
+    await request('/deals/'+deal.id+'/communications','POST',{kind:'message',direction:'incoming',body:'Последнее сообщение'},201);
+    const latest=(await request('/dialogs?source=local&q=demo-channel')).items[0];
+    assert.equal(latest.preview,'Последнее сообщение');
+    const thread=await request('/dialogs?source=local&deal_id='+deal.id+'&channel='+encodeURIComponent(latest.channel));
+    assert.equal(thread.items.length,3);
+    assert.ok(thread.items.every(item=>item.deal_id===deal.id));
     assert.equal(result.notes[0].body,'Call next week');
     assert.ok(result.activity.some(a=>a.event.includes('Этап изменён')));
     assert.ok(result.activity.some(a=>a.event.includes('Созвонились и согласовали следующий шаг')));
