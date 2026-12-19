@@ -7,7 +7,7 @@ const scopeLabels={'leads:write':'Создавать заявки','deals:read':
 const eventLabels={'lead.created':'Новая заявка','deal.created':'Новая сделка','deal.updated':'Сделка изменена','deal.stage_changed':'Смена этапа сделки','deal.deleted':'Сделка удалена','contact.created':'Новый контакт','contact.updated':'Контакт изменён','contact.deleted':'Контакт удалён','company.created':'Новая компания','company.updated':'Компания изменена','company.deleted':'Компания удалена','task.created':'Новая задача','task.updated':'Задача изменена','task.completed':'Задача выполнена','task.deleted':'Задача удалена','note.created':'Новое примечание','note.updated':'Примечание изменено','note.deleted':'Примечание удалено'};
 const defaultEvents=['lead.created','deal.created','deal.stage_changed'];
 
-export default function IntegrationSettings({api,onError}) {
+export default function IntegrationSettings({api,onError,openPlugins}) {
   const [sync,setSync]=useState(null);
   useEffect(()=>{
     let active=true;
@@ -42,6 +42,7 @@ export default function IntegrationSettings({api,onError}) {
         <p>За час · ошибок {sync.errors_last_hour}, конфликтов {sync.conflicts_last_hour}. Ожидают повтора {sync.retry_queue}</p>
         {sync.last_error&&<p role="alert">Последний цикл не завершён. Проверьте журнал синхронизации.</p>}</>:<p>Состояние обмена недоступно</p>}
     </section>
+    <ProviderCheck api={api} openPlugins={openPlugins}/>
     <MetrikaSettings api={api} onError={onError}/>
     <div className="settings-section-heading"><div><h2>Интеграции</h2><p>Подключайте сайт, автоматизации и внешние сервисы через API и webhooks.</p></div></div>
     <div className="integrations-note">Доступ к настройкам есть только у администратора. Ключи и секреты показываются один раз — сохраните их в менеджере секретов. Используйте HTTPS для внешних webhook-адресов.</div>
@@ -57,4 +58,25 @@ export default function IntegrationSettings({api,onError}) {
     </section>
     {selectedHook&&<section className="settings-card integrations-card"><div className="settings-card-title"><div><h2>Последние доставки</h2><p>{hooks.find(hook=>hook.id===selectedHook)?.name||'Webhook'}</p></div><button type="button" onClick={()=>loadDeliveries(selectedHook).catch(onError)}><RefreshCw size={15}/> Обновить</button></div><div className="integrations-list">{deliveries.map(item=><div className="integrations-row" key={item.id}><div><strong>{item.event_type}</strong><small>#{item.id} · попыток: {item.attempts} · {item.created_at}</small>{item.last_error&&<small className="integrations-error">{item.last_error}</small>}</div><span className={`integrations-status ${item.status}`}>{item.status==='delivered'?'Доставлено':item.status==='failed'?'Ошибка':'В очереди'}{item.response_status?` · HTTP ${item.response_status}`:''}</span>{item.status==='failed'&&<button type="button" onClick={()=>void action(async()=>{await api(`/integrations/webhooks/${selectedHook}/deliveries/${item.id}/retry`,{method:'POST'});await loadDeliveries(selectedHook)})}>Повторить</button>}</div>)}{!deliveries.length&&<p className="integrations-empty">Доставок пока нет.</p>}</div></section>}
   </div>;
+}
+
+function ProviderCheck({api,openPlugins}){
+ const [rows,setRows]=useState(null);
+ useEffect(()=>{
+  let current=true;
+  api('/admin/plugins/readiness').then(list=>{if(current)setRows(list)}).catch(()=>{if(current)setRows([])});
+  return ()=>{current=false};
+ },[]);
+ const labels={absent:'Не установлен',active:'Запущен',disabled:'Выключен',stopped:'Остановлен',error:'Ошибка запуска'};
+ return <section className="settings-card">
+  <div className="settings-card-title"><h2>Мессенджеры и телефония</h2><button type="button" onClick={openPlugins}>Открыть плагины</button></div>
+  <p>Локальная проверка настроек. Соединение с провайдерами и доставка событий проверяются отдельно.</p>
+  {!rows?<p>Проверяем настройки…</p>:!rows.length?<p role="alert">Статус плагинов недоступен</p>:rows.map(r=><div className="settings-form-row" key={r.id}>
+   <div><b>{r.id==='wazzup'?'Wazzup':'Mango Office'}</b> · {labels[r.status]||'Проверьте плагин'}
+    {r.status==='absent'&&<p>{r.bundled?'Доступен в поставке. Установку подтверждает администратор.':'В поставке отсутствует.'}</p>}
+    {r.missing.length>0&&<p>Заполните поля «{r.missing.join('», «')}».</p>}
+    {r.warnings.map(text=><p key={text}>{text}</p>)}
+   </div>
+  </div>)}
+ </section>
 }

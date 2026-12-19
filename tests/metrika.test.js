@@ -15,6 +15,15 @@ test('Metrika: explicit activation, private-field exclusion, durable queue, no d
   const stages=await db.prepare('SELECT * FROM stages ORDER BY id').all(),active=stages.find(s=>s.kind==='active'),won=stages.find(s=>s.kind==='won'&&s.pipeline_id===active.pipeline_id);
   const deal=await call('/deals','POST',{name:'PRIVATE customer name',amount:12345,stage_id:active.id},201);
   await db.prepare('INSERT INTO custom_field_values(field_id,entity_id,value) VALUES (?,?,?)').run(field.id,deal.id,'123456789012345');
+  const probe=await call('/integrations/metrika/check','POST',{fallback_field:field.id,stage_id:active.id});
+  assert.equal(probe.eligible,1);assert.equal(probe.with_client,1);
+  assert.ok(!JSON.stringify(probe).includes('123456789012345'));
+  assert.equal((await call('/integrations/metrika')).enabled,false);
+  await call('/integrations/metrika/check','POST',{client_field:field.id,fallback_field:field.id},400);
+  const other=await db.prepare("INSERT INTO custom_fields(entity_type,name,field_type) VALUES ('deal','ExtraID','text') RETURNING id").get();
+  await db.prepare('INSERT INTO custom_field_values(field_id,entity_id,value) VALUES (?,?,?)').run(other.id,deal.id,'999991234567890');
+  const conflict=await call('/integrations/metrika/check','POST',{client_field:field.id,fallback_field:other.id,stage_id:active.id});
+  assert.equal(conflict.skipped.conflict,1);assert.equal(conflict.eligible,0);
   const config={enabled:true,counter_id:'123456',target:'deal_won',client_field:field.id,yclid_field:null,stage_id:null,send_price:false,token:'fictional-oauth-token'};
   const saved=await call('/integrations/metrika','PUT',config);assert.equal(saved.token_set,true);assert.ok(!JSON.stringify(saved).includes(config.token));assert.equal((await prepareConversions(db)).queued,0);
   await call('/deals/'+deal.id,'PATCH',{stage_id:won.id});const prepared=await prepareConversions(db);assert.equal(prepared.queued,1);assert.equal((await prepareConversions(db)).queued,0);
