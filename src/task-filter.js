@@ -31,7 +31,8 @@ export function filterTasks(tasks, state, filter, userId, search, now = new Date
   return tasks.filter(task => {
     if (state !== 'all' && Boolean(task.completed_at) !== (state === 'done')) return false;
     if (!matchTaskFilter(task, filter, userId, now)) return false;
-    return !query || [task.title, task.description, task.task_type, task.completion_result,
+    if(/^#\d+$/.test(query))return String(task.id)===query.slice(1);
+    return !query || String(task.id)===query || [task.title, task.description, task.task_type, task.completion_result,
       task.deal_name, task.contact_name, task.deal_contact_name, task.company_name, task.owner_name]
       .some(value => value?.toLowerCase().includes(query));
   });

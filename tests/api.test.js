@@ -82,6 +82,7 @@ test('первый вход, роли, сделка, задача и журна�
     const restrictedDeal=await request('/deals','POST',{name:'Restricted probe',stage_id:stages[0].id,contact_id:contact.id,company_id:company.id,owner_id:member.id},201);
     assert.equal((await request('/deals/'+restrictedDeal.id)).company_phone,'+7 000 000-00-01');
     const restrictedTask=await request('/tasks','POST',{title:'Restricted contact task',contact_id:contact.id,owner_id:member.id},201);
+    assert.equal((await request('/search?include_tasks=1&q=%23'+restrictedTask.id)).tasks[0].id,restrictedTask.id);
     assert.equal((await request('/companies/'+company.id)).owner_id,user.id);
     assert.equal((await request('/contacts/'+contact.id)).owner_name,'Admin');
     await request('/users/'+member.id,'PATCH',{name:'Member Renamed',email:'member@example.test',role:'member',contact_access:'own',company_access:'own'});
@@ -107,6 +108,7 @@ test('первый вход, роли, сделка, задача и журна�
     await db.prepare('DELETE FROM deals WHERE id=?').run(maskedCopy.id);
     assert.equal((await request('/search?q=Example')).deals.some(item=>item.id===restrictedDeal.id),false);
     assert.equal((await request('/tasks?state=all')).some(item=>item.id===restrictedTask.id),false);
+    assert.equal((await request('/search?include_tasks=1&q=%23'+restrictedTask.id)).tasks.some(t=>t.id===restrictedTask.id),false);
     await request('/tasks','POST',{title:'Hidden client',contact_id:contact.id},403);
     await request('/tasks/'+restrictedTask.id,'PATCH',{title:'Changed'},403);
     await request('/tasks/'+restrictedTask.id,'DELETE',null,403);

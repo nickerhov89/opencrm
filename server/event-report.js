@@ -22,7 +22,8 @@ export async function eventReport(db,req,pid,bounds,taskScope){
   }else{
     sql=`SELECT a.id::text id,a.event,a.created_at,a.user_id,d.name deal_name,a.deal_id,NULL::bigint entity_id,
       src.name before_stage,dst.name after_stage FROM activity a JOIN deals d ON d.id=a.deal_id JOIN stages s ON s.id=d.stage_id
-      LEFT JOIN deal_stage_changes h ON h.deal_id=a.deal_id AND h.external_event_id='amo:'||a.amo_event_id AND h.from_stage_id IS NOT NULL
+      LEFT JOIN deal_stage_changes h ON h.deal_id=a.deal_id AND h.from_stage_id IS NOT NULL
+        AND (h.id=a.stage_change_id OR (a.amo_event_id IS NOT NULL AND a.stage_change_id IS NULL AND h.external_event_id='amo:'||a.amo_event_id))
       LEFT JOIN stages src ON src.id=h.from_stage_id LEFT JOIN stages dst ON dst.id=h.to_stage_id
       WHERE d.deleted_at IS NULL AND coalesce(h.from_pipeline_id,s.pipeline_id)=? ${q.eventType==='transition'?'AND h.id IS NOT NULL':''}`;
     args.push(pid);

@@ -6,8 +6,8 @@ import './security.css';
 const money=value=>new Intl.NumberFormat('ru-RU').format(Number(value)||0)+' ₽';
 
 const purgePath={deal:'deals',task:'tasks',contact:'contacts',company:'companies'};
-export default function TrashDeals({api,isAdmin,onError,onRefresh}){
-  const [kind,setKind]=useState('deal');
+export default function TrashDeals({initialKind='deal',api,isAdmin,onError,onRefresh}){
+  const [kind,setKind]=useState(initialKind);
   const [deals,setDeals]=useState([]);
   const [busy,setBusy]=useState(null);
   const load=()=>api(kind==='deal'?'/trash/deals':kind==='task'?'/trash/tasks':'/trash/entities?kind='+kind).then(setDeals).catch(onError);

@@ -183,7 +183,15 @@ const fileParentAllowed=async (req,action,type,id)=>{
   return !!row&&req.access.canFile(action,type,{ownerId:row.owner_id,ownerGroupId:row.owner_group_id,stageId:row.stage_id});
 };
 const taskSchedule=(input)=>{const raw=input.due_at,duration=Number(input.duration_minutes??0),allDay=input.all_day===true||input.all_day===1?1:input.all_day===false||input.all_day===0||input.all_day==null?0:null;if(allDay===null||!Number.isInteger(duration)||duration<0||duration>1440||raw!=null&&raw!==''&&(typeof raw!=='string'||raw.length>40||!Number.isFinite(Date.parse(raw)))||allDay&&(!raw||raw==='')||duration>0&&(!raw||raw===''))return null;return {due_at:raw&&raw!==''?new Date(raw).toISOString():null,duration_minutes:allDay?0:duration,all_day:allDay}};
-const event = async (dealId,userId,text) => await db.prepare('INSERT INTO activity (deal_id,user_id,event) VALUES (?,?,?)').run(dealId,userId,text);
+const event = async (dealId,userId,text) => {
+  // Переход и запись ленты создаются под блокировкой сделки в одной транзакции.
+  if(/^Этап изменён(?: через API)?:/.test(text)){
+    return db.prepare(`INSERT INTO activity(deal_id,user_id,event,stage_change_id)
+      VALUES (?,?,?,(SELECT id FROM deal_stage_changes WHERE deal_id=? AND origin='native'
+        AND from_stage_id IS NOT NULL AND changed_at=now_text() ORDER BY id DESC LIMIT 1))`).run(dealId,userId,text,dealId);
+  }
+  return db.prepare('INSERT INTO activity (deal_id,user_id,event) VALUES (?,?,?)').run(dealId,userId,text);
+};
 const entityEvent=async (type,id,userId,text)=>await db.prepare('INSERT INTO entity_activity (entity_type,entity_id,user_id,event) VALUES (?,?,?,?)').run(type,id,userId,text);
 const entityFieldLabels={name:'Название',owner_id:'Ответственный',company_id:'Компания',position:'Должность',telegram:'Telegram',website:'Сайт',address:'Адрес',phone:'Телефон',email:'Email',tags:'Теги',notes:'Примечание'};
 const entityFieldValue=async (field,raw)=>{
@@ -356,31 +364,43 @@ app.get('/api/search',auth,async (req,res)=>{
   const page=Math.max(0,Math.min(100000,parseInt(req.query.page,10)||0));
   const q=value(req.query.q,120);
   if(q.length<2)return res.json({deals:[],contacts:[],companies:[]});
+  const exactId=/^#?\d+$/.test(q)?q.replace(/^#/,''):'';
   const dealRead=req.access.sql('deal','read','d'),contactRead=req.access.sql('contact','read','c'),companyRead=req.access.sql('company','read','co'),linkedRead=req.access.sql('contact','read','linked'),contactCompanyRead=req.access.sql('company','read','co');
   const deals=await db.prepare(`SELECT d.id,d.name,d.amount,p.name pipeline_name,s.name stage_name,c.name contact_name,co.name company_name
     FROM deals d JOIN stages s ON s.id=d.stage_id JOIN pipelines p ON p.id=s.pipeline_id
     LEFT JOIN contacts c ON c.id=d.contact_id AND c.deleted_at IS NULL AND (${contactRead.sql})
     LEFT JOIN companies co ON co.id=d.company_id AND co.deleted_at IS NULL AND (${companyRead.sql})
     WHERE d.deleted_at IS NULL AND (${dealRead.sql})
-      AND (contains_search(d.name,?) OR contains_search(d.source,?) OR contains_search(d.tags,?) OR contains_search(c.name,?) OR contains_search(c.phone,?) OR contains_search(c.email,?)
+      AND (d.id::text=? OR contains_search(d.name,?) OR contains_search(d.source,?) OR contains_search(d.tags,?) OR contains_search(c.name,?) OR contains_search(c.phone,?) OR contains_search(c.email,?)
         OR contains_search(co.name,?) OR contains_search(co.phone,?) OR contains_search(co.email,?)
         OR EXISTS(SELECT 1 FROM deal_contacts dc JOIN contacts linked ON linked.id=dc.contact_id AND linked.deleted_at IS NULL AND (${linkedRead.sql})
           WHERE dc.deal_id=d.id AND (contains_search(linked.name,?) OR contains_search(linked.phone,?) OR contains_search(linked.email,?)))
         OR EXISTS(SELECT 1 FROM custom_field_values v JOIN custom_fields f ON f.id=v.field_id AND f.entity_type='deal'
           WHERE v.entity_id=d.id AND contains_search(v.value,?)))
-    ORDER BY d.updated_at DESC,d.id DESC LIMIT 8 OFFSET ${page*8}`).all(...contactRead.params,...companyRead.params,...dealRead.params,...Array(9).fill(q),...linkedRead.params,...Array(4).fill(q));
+    ORDER BY (d.id::text=?) DESC,d.updated_at DESC,d.id DESC LIMIT 8 OFFSET ${page*8}`).all(...contactRead.params,...companyRead.params,...dealRead.params,exactId,...Array(9).fill(q),...linkedRead.params,...Array(4).fill(q),exactId);
   const contacts=await db.prepare(`SELECT c.id,c.name,c.position,c.phone,c.email,co.name company_name FROM contacts c
     LEFT JOIN companies co ON co.id=c.company_id AND co.deleted_at IS NULL AND (${contactCompanyRead.sql})
-    WHERE c.deleted_at IS NULL AND (${contactRead.sql}) AND (contains_search(c.name,?) OR contains_search(c.phone,?) OR contains_search(c.email,?) OR contains_search(c.tags,?) OR contains_search(co.name,?)
+    WHERE c.deleted_at IS NULL AND (${contactRead.sql}) AND (c.id::text=? OR contains_search(c.name,?) OR contains_search(c.phone,?) OR contains_search(c.email,?) OR contains_search(c.tags,?) OR contains_search(co.name,?)
       OR EXISTS(SELECT 1 FROM custom_field_values v JOIN custom_fields f ON f.id=v.field_id AND f.entity_type='contact'
         WHERE v.entity_id=c.id AND contains_search(v.value,?)))
-    ORDER BY c.name COLLATE NOCASE,c.id LIMIT 8 OFFSET ${page*8}`).all(...contactCompanyRead.params,...contactRead.params,...Array(6).fill(q));
+    ORDER BY (c.id::text=?) DESC,c.name COLLATE NOCASE,c.id LIMIT 8 OFFSET ${page*8}`).all(...contactCompanyRead.params,...contactRead.params,exactId,...Array(6).fill(q),exactId);
   const companies=await db.prepare(`SELECT co.id,co.name,co.phone,co.email,co.website FROM companies co
-    WHERE co.deleted_at IS NULL AND (${companyRead.sql}) AND (contains_search(co.name,?) OR contains_search(co.phone,?) OR contains_search(co.email,?) OR contains_search(co.tags,?)
+    WHERE co.deleted_at IS NULL AND (${companyRead.sql}) AND (co.id::text=? OR contains_search(co.name,?) OR contains_search(co.phone,?) OR contains_search(co.email,?) OR contains_search(co.tags,?)
       OR EXISTS(SELECT 1 FROM custom_field_values v JOIN custom_fields f ON f.id=v.field_id AND f.entity_type='company'
         WHERE v.entity_id=co.id AND contains_search(v.value,?)))
-    ORDER BY co.name COLLATE NOCASE,co.id LIMIT 8 OFFSET ${page*8}`).all(...companyRead.params,...Array(5).fill(q));
-  res.json({deals,contacts,companies});
+    ORDER BY (co.id::text=?) DESC,co.name COLLATE NOCASE,co.id LIMIT 8 OFFSET ${page*8}`).all(...companyRead.params,exactId,...Array(5).fill(q),exactId);
+
+  if(req.query.include_tasks!=='1')return res.json({deals,contacts,companies});
+  const scope=taskReadCondition(req);
+  const tasks=await db.prepare(`SELECT t.id,t.title AS name,t.completed_at,t.task_type,d.name deal_name
+    FROM tasks t LEFT JOIN deals d ON d.id=t.deal_id AND d.deleted_at IS NULL
+    LEFT JOIN contacts c ON c.id=t.contact_id AND c.deleted_at IS NULL
+    LEFT JOIN companies co ON co.id=t.company_id AND co.deleted_at IS NULL
+    WHERE t.deleted_at IS NULL AND (${scope.sql}) AND (t.id::text=? OR contains_search(t.title,?)
+      OR contains_search(t.description,?) OR contains_search(t.completion_result,?) OR contains_search(d.name,?))
+    ORDER BY (t.id::text=?) DESC,(t.completed_at IS NULL) DESC,t.id DESC LIMIT 8 OFFSET ${page*8}`)
+    .all(...scope.params,exactId,q,q,q,q,exactId);
+  res.json({deals,contacts,companies,tasks});
 });
 const dealCardCustomIds=async ()=>(await db.prepare("SELECT id FROM custom_fields WHERE entity_type='deal'").all()).map(row=>row.id);
 app.get('/api/pipelines/:id/card-layout',auth,async (req,res)=>{

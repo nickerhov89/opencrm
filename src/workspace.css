@@ -1,0 +1,75 @@
+/* Общие размеры рабочих экранов. В мобильном режиме остаются компактные панели. */
+:root {font-family:'PT Sans',Arial,sans-serif}
+:root:not([data-theme=dark]) {color:#363b44;background:#f5f5f5}
+.app-shell :is(.top-title,.top-actions button,.task-periods button,.column-head h3,.task-group-head h3,.analytics-sidebar h2,.mail-navigation h2,.analytics-section-heading h2,.events-head,.lists-flyout h2) {
+ font-family:'PT Sans Caption',Arial,sans-serif;font-weight:700
+}
+:root:not([data-theme=dark]) .app-shell :is(.card-title,.task-deal,.sales-link) {color:#0057a9}
+:root:not([data-theme=dark]) :is(.board,.tasks-board) {background:#f5f5f5}
+:root:not([data-theme=dark]) .side {background:#203546}
+:root:not([data-theme=dark]) .task-periods button:not(.selected){color:#bcbfc7}
+.app-shell .analytics-sidebar button,.mail-navigation button {height:56px;min-height:56px;font-size:15px;padding-inline:30px;text-align:left}
+.analytics-sidebar button:nth-of-type(7){border-top:1px solid #c9cdd34d;margin-top:14px}
+.analytics-layout .events-table {overflow-x:auto}
+.analytics-layout .events-table :is(.events-head,.events-row){
+ grid-template-columns:128px 140px 90px minmax(165px,1fr) minmax(170px,1fr) minmax(135px,1fr) minmax(135px,1fr);
+ min-width:1110px;gap:12px;padding-inline:18px
+}
+.events-table .events-row{font-size:14px;line-height:18px;min-height:49px}
+.events-table .events-row>*{min-width:0;overflow-wrap:anywhere}
+.events-table .events-head{font-size:11px}
+.mail-navigation{display:none}
+@media(min-width:761px){
+ .app-shell>.side{width:65px;flex-basis:65px}
+ .app-shell .lists-flyout{left:65px}
+ .app-shell .board{gap:20px;padding:0 30px}
+ .board .column{min-width:312px;flex-basis:312px}
+ .board .column-head{height:59px;min-height:59px;padding:15px 10px 4px}
+ .board .column-body{padding:9px 0 28px;scrollbar-width:none}
+ .board .column-body::-webkit-scrollbar{width:0}
+ .board .quick-add{height:50px;font-size:15px;margin-bottom:5px}
+ .board .column-head h3,.tasks-board .task-group-head h3{font-size:12px;line-height:14px;letter-spacing:.35px;margin:0 0 4px}
+ .board .column-head span,.tasks-board .task-group-head span{font-size:15px;line-height:19px}
+ .board.density-comfortable .deal-card{padding:5px 6px 6px;margin-bottom:5px}
+ .board.density-comfortable .card-title{font-size:15px;line-height:17px;margin:2px 0}
+ .board.density-comfortable .card-data-row,.board.density-comfortable .card-data-row :is(.card-client,.card-owner-name,.card-source,.card-updated){font-size:13px;line-height:17px}
+ .board .card-client-avatar{display:none}
+ .topbar .tasks-title{height:64px}
+ .topbar .tasks-title .task-periods{height:64px;align-items:center;border-left:1px solid #8994a133;padding-left:15px}
+ .tasks-title .task-periods button{height:64px;font-size:14px}
+ .task-filter-columns{grid-template-columns:210px minmax(0,1fr)}
+ .task-filter .task-filter-presets button{height:49px;font-size:15px;padding:0 10px}
+ .task-filter .task-filter-actions{justify-content:flex-start;padding-left:225px}
+ .task-filter .task-filter-actions .blue-btn{order:-1}
+ .task-filter .task-filter-presets h3,.task-filter .task-filter-properties h3{position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden;padding:0}
+ .deal-detail .detail-tabs{height:29px;margin-top:18px;gap:0;padding-left:22px}
+ .deal-detail .detail-tabs button{font-size:15px;height:29px;padding:0 8px;white-space:nowrap}
+ .deal-detail .detail-tabs{overflow-x:auto;scrollbar-width:thin}
+ .deal-detail .detail-fields.deal-inline-fields{padding:13px 30px 22px}
+ .deal-detail .deal-inline-row,.deal-detail .custom-fields .custom-field-row{grid-template-columns:minmax(105px,35%) minmax(0,1fr);min-height:32px;font-size:15px}
+ .deal-detail .deal-inline-row button,.deal-detail .custom-field-value{font-size:15px}
+ .deal-detail .custom-fields{margin-top:0}
+ .deal-detail .custom-field-row>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
+@media(min-width:1120px){
+ .mail-page{position:relative;padding-left:265px}
+ .mail-page .mail-topbar :is(.mail-folder,.top-title){display:none}
+ .mail-navigation{display:flex;position:absolute;inset:0 auto 0 0;width:265px;overflow:auto;flex-direction:column;border-right:1px solid #8994a140;background:#fff}
+ .mail-navigation h2{height:65px;min-height:65px;margin:0;padding:0 30px;display:flex;align-items:center;font-size:16px;border-bottom:1px solid #8994a140}
+ .mail-navigation button{border:0;background:transparent;color:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .mail-navigation button span{float:right}
+ .mail-navigation button:is(:hover,.selected){background:#6791b921;color:#0057a9}
+ .mail-navigation hr{border:0;border-top:1px solid #8994a140;width:100%}
+ :root[data-theme=dark] .mail-navigation{background:#172c3b;color:#dce6ed}
+ :root[data-theme=dark] .mail-navigation button:is(:hover,.selected){color:#83bcff}
+}
+
+.account-shade{position:fixed;inset:0;border:0;background:#0d213442;z-index:60}
+.account-panel{position:fixed;z-index:61;top:0;left:65px;width:min(300px,calc(100vw - 65px));box-shadow:0 5px 22px #0d213425;background:#fff;color:#363b44;padding:22px 0 10px;text-align:left;display:flex;flex-direction:column}
+.account-panel :is(strong,small){margin:0 22px;overflow-wrap:anywhere}
+.account-panel strong{font-size:18px}
+.account-panel small{font-size:14px;margin-top:5px;opacity:.8}
+.account-panel button{font-size:15px;padding:12px 22px;text-align:left;border:0;background:transparent;color:inherit;width:100%}
+.account-panel button:first-of-type{margin-top:16px;border-top:1px solid #8994a140}
+.account-panel button:hover{background:#649ad622}
+:root[data-theme=dark] .account-panel{background:#172c3b;color:#dce6ed}
