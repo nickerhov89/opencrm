@@ -61,7 +61,12 @@ test('CRM parity: profiles, scoped linked history, conversations, attachments, t
  const previous=sessions.items.find(item=>!item.current);await call('/me/sessions/'+previous.id,'DELETE');await call('/me','GET',undefined,401,adminCookie);await call('/me/sessions/'+sessions.items.find(item=>item.current).id,'DELETE',undefined,400);
  await call('/deals/'+own.id,'PATCH',{stage_id:active[1].id});await call('/deals/'+own.id,'PATCH',{stage_id:stages.find(stage=>stage.kind==='lost').id});
  const report=await call('/analytics?pipeline_id='+pipeline.id+'&from=2020-01-01&to=2020-12-31');assert.ok(report.movement.every(stage=>Number(stage.entered)===0));
- const today=new Date().toISOString().slice(0,10);const current=await call('/analytics?pipeline_id='+pipeline.id+'&from='+today+'&to='+today);assert.equal(Number(current.movement.find(stage=>stage.id===active[0].id).advanced),1);assert.equal(Number(current.movement.find(stage=>stage.id===active[1].id).lost),1);
+ const today=new Date().toISOString().slice(0,10);
+ const reportUrl='/analytics?pipeline_id='+pipeline.id+'&from='+today+'&to='+today+'&report=';
+ assert.ok(Array.isArray((await call(reportUrl+'pipeline')).forecast));
+ assert.ok(Array.isArray((await call(reportUrl+'summary')).breakdown.tasks));
+ assert.ok((await call(reportUrl+'people&all=1')).staff.some(s=>s.id===admin.id));
+ const current=await call('/analytics?pipeline_id='+pipeline.id+'&from='+today+'&to='+today);assert.equal(Number(current.movement.find(stage=>stage.id===active[0].id).advanced),1);assert.equal(Number(current.movement.find(stage=>stage.id===active[1].id).lost),1);
  // Native merging preserves links and redirects writes validated against old IDs.
  const sourceContact=await call('/contacts','POST',{name:'Дубль',phone:'+7000111',email:'source@example.test'},201),targetContact=await call('/contacts','POST',{name:'Основной',phone:'+7000222',email:'target@example.test'},201);
  await db.prepare('INSERT INTO deal_contacts(deal_id,contact_id) VALUES (?,?),(?,?)').run(own.id,sourceContact.id,own.id,targetContact.id);
@@ -108,14 +113,30 @@ test('CRM parity: profiles, scoped linked history, conversations, attachments, t
  const mailDb={prepare:()=>({all:async(id,key)=>key==='target'?[{'email.from':'CLIENT@example.org','email.subject':'Запрос КП'}]:[{'email.from':'client@example.org'},{'email.subject':'Запрос КП'}]})};
  assert.equal(await matching(mailDb,mailRule,{id:1},'email:target'),true);
  assert.equal(await matching(mailDb,mailRule,{id:1},'email:other'),false);
- const rule=await call('/automation-rules','POST',{name:'Пилот робота',pipeline_id:pipeline.id,event:'deal.created_or_entered',conditions:[],actions:[{type:'add_note',text:'Проверка {{name}}'},{type:'create_task',text:'Позвонить',immediate:true},{type:'set_field',field:'source',value:'Робот'},{type:'create_followup_deal',text:'Продолжение {{id}}',stage_id:active[1].id}]});
+ const rule=await call('/automation-rules','POST',{name:'Пилот робота',pipeline_id:pipeline.id,event:'deal.created_or_entered',conditions:[],actions:[{type:'add_note',text:'Проверка {{name}}'},{type:'create_task',text:'Позвонить',immediate:true},{type:'set_field',field:'source',value:'Робот'},{type:'create_followup_deal',text:'Продолжение {{id}}',stage_id:active[1].id,copy_fields:true,link_dialogs:true,trigger_tasks:true}]});
  const robotDeal=await makeDeal(admin.id);await enqueueStageAutomation(db,robotDeal.id);
  assert.equal(Number((await db.prepare('SELECT COUNT(*) n FROM automation_runs WHERE rule_id=?').get(rule.id)).n),1);
  const time=Date.now()+10000;assert.equal(await processAutomations(db,{now:()=>time}),4);
  const job=(await call('/automation-runs'))[0];assert.equal(job.status,'done');assert.equal(job.next_action,4);assert.equal((await call('/deals/'+robotDeal.id)).source,'Робот');
  assert.equal(await processAutomations(db,{now:()=>time}),0);const result=JSON.parse(job.result_json);assert.ok(result[3].deal_id);
+ assert.equal((await call('/deals/'+result[3].deal_id)).renewals[0].id,robotDeal.id);
  const instant=await db.prepare('SELECT due_at FROM tasks WHERE id=?').get(result[1].task_id);
  assert.ok(Math.abs(Date.parse(instant.due_at)-Date.now())<60000);
+ const moveRule=await call('/automation-rules','POST',{name:'Возврат',event:'deal.stage_entered',pipeline_id:pipeline.id,stage_id:active[1].id,delay_minutes:2,actions:[{type:'move_stage',stage_id:active[0].id}]});
+ const {enqueueAutomation}=await import('../server/automations.js');
+ await enqueueAutomation(db,result[3].deal_id,'deal.stage_entered','manual-test');
+ await db.prepare('DELETE FROM automation_runs WHERE rule_id=? AND event_key=?').run(rule.id,'manual-test');
+ await processAutomations(db,{now:()=>time});
+ assert.equal((await call('/deals/'+result[3].deal_id)).stage_id,active[1].id);
+ await processAutomations(db,{now:()=>time+180000});
+ assert.equal((await call('/deals/'+result[3].deal_id)).stage_id,active[0].id);
+ const weighted=await call('/automation-rules','POST',{name:'Очередь',event:'email.incoming',pipeline_id:pipeline.id,conditions:[{field:'source',op:'one_of',value:'Сайт|Робот'}],actions:[{type:'assign_weighted',members:[{id:member.id,weight:2},{id:admin.id,weight:1}]}]});
+ for(const key of ['email:first','email:again']){
+  await enqueueAutomation(db,robotDeal.id,'email.incoming',key);
+  await processAutomations(db,{now:()=>time+180000});
+ }
+ assert.deepEqual(await db.prepare('SELECT owner_id FROM automation_assignments WHERE rule_id=?').all(weighted.id),[{owner_id:member.id}]);
+ assert.equal((await call('/deals/'+robotDeal.id)).owner_id,member.id);
  const failingRule=await call('/automation-rules','POST',{name:'Возобновление',pipeline_id:pipeline.id,event:'deal.created',conditions:[],actions:[{type:'add_note',text:'Единственная заметка'},{type:'create_task',text:'После ошибки',owner_id:member.id}]});
  const failedDeal=await makeDeal(admin.id);await processAutomations(db,{now:()=>time,limit:5});
  await db.prepare('UPDATE users SET disabled_at=now_text() WHERE id=?').run(member.id);
