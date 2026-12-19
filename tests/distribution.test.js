@@ -52,6 +52,8 @@ test('distribution: new deals from the API go to managers in turn, with the robo
     assert.deepEqual(await owners(s), [Number(admin), mironova, lebedev, Number(admin)]);
 
     // The contact, the open tasks and the robot task go to the chosen manager; the feed says so.
+    const assignments=await call('/api/automation-assignments?days=7');
+    assert.ok(assignments.rows.some(row=>row.deal_id==a[1]&&row.owner_id==lebedev&&row.reason==='rotation'));
     const deal = await call(`/api/deals/${a[1]}`);
     assert.equal(Number((await db.prepare('SELECT owner_id FROM contacts WHERE id=?').get(deal.contact_id)).owner_id), lebedev);
     const robot = deal.tasks.filter(task => task.title === 'Взять в работу');

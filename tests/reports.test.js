@@ -62,6 +62,9 @@ test('reports: calls by employee, monthly goals, letter templates', async () => 
     assert.equal(report.recent.find(row => row.target.kind === 'contact').target.name, 'Ольга');
     assert.equal(report.recent.find(row => row.recording.startsWith('https')).seconds, 30);
     const incoming = await call(`/api/reports/calls?from=2026-11-01&to=${today}&direction=incoming`);
+    const filtered=await call(`/api/reports/calls?from=2026-11-01&to=${today}&direction=incoming&chart_direction=1`);
+    assert.equal(filtered.total.outgoing,0);
+    assert.equal(filtered.total.incoming,3);
     assert.ok(incoming.recent.every(row => row.direction === 'incoming') && incoming.recent.length === 3);
     await call('/api/reports/calls?from=2026-11-10&to=2026-11-01', {status: 400});
 

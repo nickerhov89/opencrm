@@ -15,8 +15,8 @@ export function Forecast({rows}){
   <div className="projection">{horizons.map(days=><div key={days}>Через {days} дней<strong>{sample.length?money(estimate(days,'amount')):'Недостаточно данных'}</strong>{sample.length>0&&<>Ожидаемое число продаж · {fmt(estimate(days,'n'))}</>}</div>)}</div>
   <details><summary>Как рассчитан прогноз по этапам</summary>
    <p>Для каждого этапа берём первое подтверждённое попадание сделки за 365 дней, закончившихся 90 дней назад. Доля выигранных за указанный срок применяется к числу и бюджету текущих сделок. При менее чем пяти наблюдениях этап исключается. Даты фильтра на прогноз не влияют.</p>
-   <table><thead><tr><th>Этап</th><th>Сейчас</th><th>Наблюдений</th>{horizons.map(d=><th key={d}>{d} дн.</th>)}</tr></thead>
-    <tbody>{rows.map(r=><tr key={r.id}><td>{r.name}</td><td>{fmt(r.n)}</td><td>{fmt(r.sample)}</td>{horizons.map(d=><td key={d}>{r.sample>=5?fmt(100*r['w'+d]/r.sample)+'%':'—'}</td>)}</tr>)}</tbody></table>
+   <table><thead><tr><th>Этап</th><th>Сейчас</th><th>Бюджет</th><th>Наблюдений</th>{horizons.map(d=><th key={d}>{d} дн.</th>)}</tr></thead>
+    <tbody>{rows.map(r=><tr key={r.id}><td>{r.name}</td><td>{fmt(r.n)}</td><td>{money(r.amount)}</td><td>{fmt(r.sample)}</td>{horizons.map(d=><td key={d}>{r.sample>=5?<>{fmt(100*r['w'+d]/r.sample)}%<br/><small>{fmt(r.n*r['w'+d]/r.sample)} продаж · {money(r.amount*r['w'+d]/r.sample)}</small></>:'—'}</td>)}</tr>)}</tbody></table>
   </details>
  </section>;
 }

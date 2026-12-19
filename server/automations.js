@@ -14,8 +14,9 @@ export function validateRule(body){
  for(const condition of conditions){if(!condition||!(fields.includes(condition.field)||body.event==='email.incoming'&&emailFields.includes(condition.field)&&['eq','contains'].includes(condition.op)&&String(condition.value).trim()||/^field:[1-9]\d*$/.test(condition.field))||!['eq','contains','gte','lte','one_of'].includes(condition.op)||!['string','number'].includes(typeof condition.value)||String(condition.value).length>1000||['gte','lte'].includes(condition.op)&&!Number.isFinite(Number(condition.value)))fail('Некорректное условие')}
  for(const action of body.actions){
   if(action?.type==='assign_weighted'){
+   if(action.prefer_related!=null&&typeof action.prefer_related!=='boolean')fail('Проверьте приоритет контакта');
    if(!Array.isArray(action.members)||!action.members.length||action.members.length>100||
-     action.members.some(m=>!Number.isSafeInteger(m?.id)||m.id<1||!Number.isInteger(m.weight)||m.weight<1||m.weight>100)||
+     action.members.some(m=>!Number.isSafeInteger(m?.id)||m.id<1||!Number.isInteger(m.weight)||m.weight<1||m.weight>100||!validSchedule(m.schedule))||
      new Set(action.members.map(m=>m.id)).size!==action.members.length||action.related!=null&&typeof action.related!=='boolean'||
      action.from_owner!=null&&(!Number.isSafeInteger(action.from_owner)||action.from_owner<1))fail('Выберите сотрудников с весами от 1 до 100');
   }
@@ -76,21 +77,43 @@ async function requireStageValues(db,stageId,id){
  WHERE r.stage_id=? AND trim(coalesce(v.value,''))='' LIMIT 1`).get(id,stageId);
  if(missing)throw Error('Не заполнено обязательное поле «'+missing.name+'»');
 }
-async function assignWeighted(db,action,deal,ruleId){
+const clock=/^(?:[01]\d|2[0-3]):[0-5]\d$/;
+function validSchedule(days){
+ return days==null||Array.isArray(days)&&days.length===7&&days.some(Boolean)&&days.every(day=>
+  day===null||Array.isArray(day)&&day.length===2&&day.every(v=>typeof v==='string'&&clock.test(v))&&day[0]<=day[1]);
+}
+export function inShift(days,weekday,time){
+ if(!days)return true;
+ const interval=days[weekday-1];
+ return !!interval&&interval[0]<=time&&time<=interval[1];
+}
+async function assignWeighted(db,action,deal,ruleId,instant){
  // Сериализация по очереди нужна, чтобы два воркера не видели один и тот же счётчик.
  await db.prepare('SELECT id FROM automation_rules WHERE id=? FOR UPDATE').get(ruleId);
- if(await db.prepare('SELECT 1 FROM automation_assignments WHERE rule_id=? AND deal_id=?').get(ruleId,deal.id))return {skipped:'already_assigned'};
+ if(await db.prepare('SELECT 1 FROM automation_assignments WHERE deal_id=? UNION ALL SELECT 1 FROM distribution_history WHERE deal_id=? LIMIT 1').get(deal.id,deal.id))return {skipped:'already_assigned'};
  if(action.from_owner&&deal.owner_id!==action.from_owner)return {skipped:'owner_changed'};
  const zone=(await db.prepare("SELECT value FROM app_settings WHERE key='time_zone'").get())?.value||'Europe/Moscow';
- const day=(await db.prepare("SELECT (now() AT TIME ZONE ?)::date::text AS assigned_date").get(zone)).assigned_date;
+ const {day_key:day,weekday,local_time}=await db.prepare(`SELECT t::date::text day_key,
+   extract(isodow from t)::int weekday,to_char(t,'HH24:MI') local_time
+   FROM (SELECT ?::timestamptz AT TIME ZONE ? AS t) local_clock`).get(new Date(instant).toISOString(),zone);
  const stats=await db.prepare(`SELECT u.id,count(a.deal_id) n FROM users u LEFT JOIN automation_assignments a
-  ON a.owner_id=u.id AND a.rule_id=? AND a.assigned_on=?::date WHERE u.disabled_at IS NULL AND u.id=ANY(?::bigint[]) GROUP BY u.id`).all(ruleId,day,action.members.map(m=>m.id));
+  ON a.owner_id=u.id AND a.rule_id=? AND a.assigned_on=?::date AND a.reason='weight' WHERE u.disabled_at IS NULL AND u.id=ANY(?::bigint[]) GROUP BY u.id`).all(ruleId,day,action.members.map(m=>m.id));
  const counts=new Map(stats.map(s=>[Number(s.id),Number(s.n)]));
- const active=action.members.filter(m=>counts.has(m.id));
- if(!active.length)throw Error('Нет доступных сотрудников в очереди');
+ const available=action.members.filter(m=>counts.has(m.id));
+ if(!available.length)throw Error('Нет доступных сотрудников в очереди');
+ const active=available.filter(m=>inShift(m.schedule,weekday,local_time));
+ if(!active.length)return {wait:true};
+ let preferred,reason='weight';
+ if(action.prefer_related){
+  for(const [table,id,kind] of [['contacts',deal.contact_id,'contact'],['companies',deal.company_id,'company']]){
+   if(!id)continue;
+   const row=await db.prepare('SELECT owner_id FROM '+table+' WHERE id=? AND deleted_at IS NULL').get(id);
+   if(active.some(m=>m.id===row?.owner_id)){preferred=row.owner_id;reason=kind;break}
+  }
+ }
  const score=m=>counts.get(m.id)/m.weight;
- const owner=active.sort((a,b)=>score(a)-score(b))[0].id;
- await db.prepare('INSERT INTO automation_assignments(rule_id,deal_id,owner_id,assigned_on) VALUES (?,?,?,?::date)').run(ruleId,deal.id,owner,day);
+ const owner=preferred??active.sort((a,b)=>score(a)-score(b))[0].id;
+ await db.prepare('INSERT INTO automation_assignments(rule_id,deal_id,owner_id,assigned_on,assigned_at,reason) VALUES (?,?,?,?::date,?::timestamptz,?)').run(ruleId,deal.id,owner,day,new Date(instant).toISOString(),reason);
  await db.prepare('UPDATE deals SET owner_id=?,updated_at=now_text() WHERE id=?').run(owner,deal.id);
  await db.prepare('UPDATE tasks SET owner_id=? WHERE deal_id=? AND completed_at IS NULL AND deleted_at IS NULL').run(owner,deal.id);
  if(action.related){
@@ -98,10 +121,10 @@ async function assignWeighted(db,action,deal,ruleId){
   await db.prepare('UPDATE companies SET owner_id=? WHERE deleted_at IS NULL AND id=?').run(owner,deal.company_id);
   await db.prepare("UPDATE deals SET owner_id=?,updated_at=now_text() WHERE deleted_at IS NULL AND id<>? AND (company_id=? OR contact_id=?) AND stage_id IN (SELECT id FROM stages WHERE kind='active')").run(owner,deal.id,deal.company_id,deal.contact_id);
  }
- return {owner_id:owner};
+ return {owner_id:owner,reason};
 }
-async function execute(db,action,deal,ruleId){
- if(action.type==='assign_weighted')return assignWeighted(db,action,deal,ruleId);
+async function execute(db,action,deal,ruleId,instant){
+ if(action.type==='assign_weighted')return assignWeighted(db,action,deal,ruleId,instant);
  if(action.type==='move_stage'){
   const target=Number(action.stage_id);
   if(deal.stage_id===target)return {stage_id:target,unchanged:true};
@@ -154,7 +177,12 @@ export async function processAutomations(db,{now=Date.now,limit=100}={}){
     // Action and checkpoint share a transaction: a crash cannot commit only one of them.
     const action=plan[job.next_action];
     if(action.type==='create_followup_deal'&&Number(action.days)>0){const when=Date.parse(job.created_at.replace(' ','T')+'Z')+Number(action.days)*864e5;if(now()<when){await db.prepare('UPDATE automation_runs SET next_attempt_at=? WHERE id=?').run(when,job.id);return true}}
-    const result=await execute(db,plan[job.next_action],deal,job.rule_id);results.push(result);
+    const result=await execute(db,action,deal,job.rule_id,now());
+    if(result.wait){
+     await db.prepare("UPDATE automation_runs SET next_attempt_at=?,error='Ожидает начала смены' WHERE id=?").run(now()+60000,job.id);
+     return true;
+    }
+    results.push(result);
     const next=job.next_action+1;
     await db.prepare("UPDATE automation_runs SET next_action=?,status=?,result_json=?,attempts=0,error='' WHERE id=?").run(next,next>=plan.length?'done':'pending',JSON.stringify(results),job.id);
     await db.prepare('INSERT INTO activity(deal_id,event) VALUES (?,?)').run(deal.id,'Робот #'+job.rule_id+': '+plan[job.next_action].type);
@@ -212,6 +240,22 @@ export function registerAutomations(app,db,{auth,admin,audit}){
  };
  app.post('/api/automation-rules',auth,admin,route(save));app.put('/api/automation-rules/:id',auth,admin,route(save));
  app.post('/api/automation-rules/:id/preview',auth,admin,route(async(req,res)=>{const rule=await db.prepare('SELECT * FROM automation_rules WHERE id=?').get(Number(req.params.id));if(!rule)return res.status(404).json({error:'Правило не найдено'});const deals=await db.prepare('SELECT d.* FROM deals d JOIN stages s ON s.id=d.stage_id WHERE d.deleted_at IS NULL AND s.pipeline_id=? AND (?::bigint IS NULL OR d.stage_id=?) ORDER BY d.id LIMIT 100').all(rule.pipeline_id,rule.stage_id,rule.stage_id);const matched=[];for(const deal of deals)if(await matching(db,rule,deal))matched.push({id:deal.id,name:deal.name});res.json({deals:matched,limit:100})}));
+ app.get('/api/automation-assignments',auth,admin,route(async(req,res)=>{
+  const days=Number(req.query.days||7);
+  if(![7,30,90].includes(days))fail('Проверьте период');
+  const zone=(await db.prepare("SELECT value FROM app_settings WHERE key='time_zone'").get())?.value||'Europe/Moscow';
+  const scope=req.access.sql('deal','read','d');
+  const rows=await db.prepare(`WITH history AS (
+    SELECT rule_id,deal_id,owner_id,reason,assigned_at,assigned_on,NULL::text rule_name FROM automation_assignments
+    UNION ALL
+    SELECT -rule_id,deal_id,owner_id,'rotation',assigned_at,(assigned_at AT TIME ZONE ?)::date,rule_name FROM distribution_history
+   ) SELECT a.rule_id,a.rule_name,a.deal_id,a.owner_id,a.reason,
+   coalesce(to_char(a.assigned_at AT TIME ZONE ?,'YYYY-MM-DD HH24:MI'),a.assigned_on::text) stamp
+   FROM history a JOIN deals d ON d.id=a.deal_id
+   WHERE d.deleted_at IS NULL AND a.assigned_on >= (now() AT TIME ZONE ?)::date - ?::integer AND (${scope.sql})
+   ORDER BY a.assigned_on DESC,a.assigned_at DESC,a.deal_id DESC`).all(zone,zone,zone,days-1,...scope.params);
+  res.json({rows,zone});
+ }));
  app.get('/api/automation-runs',auth,admin,route(async(req,res)=>res.json(await db.prepare('SELECT j.*,r.name rule_name,d.name deal_name FROM automation_runs j JOIN automation_rules r ON r.id=j.rule_id JOIN deals d ON d.id=j.deal_id ORDER BY j.id DESC LIMIT 100').all())));
  app.post('/api/automation-runs/:id/retry',auth,admin,route(async(req,res)=>{await db.prepare("UPDATE automation_runs SET status='pending',attempts=0,next_attempt_at=0 WHERE id=? AND status='error'").run(Number(req.params.id));await audit(req,'automation.retry',{target:'run:'+req.params.id});res.json({ok:true})}));
  if(process.env.NODE_ENV!=='test'){let busy=false;const run=async()=>{if(busy)return;busy=true;try{await processAutomations(db)}catch(error){console.error('Роботы:',error.message)}finally{busy=false}};setInterval(run,2000).unref()}

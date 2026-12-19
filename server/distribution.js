@@ -59,6 +59,9 @@ export async function distributeDeal(db, dealId, {now = Date.now} = {}) {
     const candidates = json(locked.user_ids_json, []).map(Number).filter(id => active.some(([user]) => user === id));
     if (!candidates.length) return null;
     const index = Number(locked.next_index) % candidates.length, owner = candidates[index], name = active.find(([user]) => user === owner)[1];
+    if (await db.prepare('SELECT 1 FROM automation_assignments WHERE deal_id=?').get(deal.id)) return null;
+    const marker = await db.prepare('INSERT INTO distribution_history(deal_id,rule_id,rule_name,owner_id) VALUES (?,?,?,?) ON CONFLICT DO NOTHING').run(deal.id,rule.id,rule.name,owner);
+    if (!marker.changes) return null;
     await db.prepare('UPDATE deal_distribution_rules SET next_index=?,assigned=assigned+1 WHERE id=?').run((index + 1) % candidates.length, rule.id);
     await db.prepare('UPDATE deals SET owner_id=? WHERE id=?').run(owner, deal.id);
     if (deal.contact_id) await db.prepare('UPDATE contacts SET owner_id=? WHERE id=? AND deleted_at IS NULL').run(owner, deal.contact_id);
