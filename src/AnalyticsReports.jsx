@@ -74,6 +74,7 @@ export function CallsReport({from, to, revision, onDeal, onEntity,users=[]}) {
 
 // Analytics → Цели: a goal for the month per employee (budget and number of won deals) and progress.
 export function GoalsReport({isAdmin}) {
+  const [team,setTeam]=useState('');
   const [month, setMonth] = useState(thisMonth()), [report, setReport] = useState(null), [error, setError] = useState(''), [basis, setBasis] = useState('amount'), [draft, setDraft] = useState(null), [saving, setSaving] = useState(false);
   useEffect(() => {
     let alive = true;
@@ -90,7 +91,9 @@ export function GoalsReport({isAdmin}) {
   };
   const goal = row => basis === 'amount' ? row.goal_amount : row.goal_deals, done = row => basis === 'amount' ? row.won_amount : row.won_deals;
   const format = basis === 'amount' ? money : num;
-  const rows = report ? [{name: 'Всего', ...report.total, kind: 'total'}, ...report.people.map(person => ({...person, kind: 'person'}))] : [];
+  const people=(report?.people||[]).filter(p=>!team||(p.team||'Без отдела')===team);
+  const total=Object.fromEntries(['goal_amount','goal_deals','won_amount','won_deals'].map(k=>[k,people.reduce((n,p)=>n+p[k],0)]));
+  const rows = report ? [{name: 'Всего', ...total, kind: 'total'}, ...people.map(person => ({...person, kind: 'person'}))] : [];
   const max = Math.max(1, ...rows.map(row => Math.max(goal(row), done(row))));
   return <>
     <div className="analytics-section-heading goals-heading"><h2>ЦЕЛИ ПО СДЕЛКАМ</h2><div className="goals-month"><button title="Предыдущий месяц" onClick={() => setMonth(shiftMonth(month, -1))}><ChevronLeft size={16}/></button><span>{monthName(month)}</span><button title="Следующий месяц" onClick={() => setMonth(shiftMonth(month, 1))}><ChevronRight size={16}/></button></div>{isAdmin && report && !draft && <button className="goals-settings" onClick={() => setDraft(report.people.map(person => ({user_id: person.user_id, name: person.name, amount: person.goal_amount || '', deals: person.goal_deals || ''})))}><Settings2 size={15}/> Настройки целей</button>}</div>
@@ -101,8 +104,8 @@ export function GoalsReport({isAdmin}) {
         {draft.map((item, index) => <div className="goals-form-row" key={item.user_id}><strong>{item.name}</strong><input inputMode="numeric" aria-label={`Бюджет: ${item.name}`} value={item.amount} onChange={event => setDraft(old => old.map((row, i) => i === index ? {...row, amount: event.target.value.replace(/[^\d\s]/g, '')} : row))} placeholder="Бюджет"/><input inputMode="numeric" aria-label={`Сделок: ${item.name}`} value={item.deals} onChange={event => setDraft(old => old.map((row, i) => i === index ? {...row, deals: event.target.value.replace(/\D/g, '')} : row))} placeholder="Количество"/></div>)}
         <div className="goals-form-actions"><button type="button" onClick={() => setDraft(null)}>Отмена</button><button className="blue-btn" disabled={saving}>{saving ? 'СОХРАНЯЕМ…' : 'СОХРАНИТЬ'}</button></div></form></section>}
     {report && !draft && <section className="analytics-white goals-chart">
-      <div className="analytics-tabs"><div><span className="calls-legend"><i className="done"/>Выполнено <i className="goal"/>Цель</span></div><div>{[['amount', 'По бюджету'], ['deals', 'По количеству']].map(([key, label]) => <button key={key} className={basis === key ? 'active' : ''} onClick={() => setBasis(key)}>{label}</button>)}</div></div>
-      {report.total.goal_amount === 0 && report.total.goal_deals === 0 && <div className="goals-hint">Цели на {monthName(month)} не заданы.{isAdmin ? ' Задайте их в «Настройках целей».' : ''} Ниже — успешные сделки сотрудников за месяц.</div>}
+      <div className="analytics-tabs"><div><select aria-label="Отдел" value={team} onChange={e=>setTeam(e.target.value)}><option value="">Все группы</option>{[...new Set(report.people.map(p=>p.team||'Без отдела'))].map(g=><option key={g}>{g}</option>)}</select> <span className="calls-legend"><i className="done"/>Выполнено <i className="goal"/>Цель</span></div><div>{[['amount', 'По бюджету'], ['deals', 'По количеству']].map(([key, label]) => <button key={key} className={basis === key ? 'active' : ''} onClick={() => setBasis(key)}>{label}</button>)}</div></div>
+      {total.goal_amount === 0 && total.goal_deals === 0 && <div className="goals-hint">Цели на {monthName(month)} не заданы.{isAdmin ? ' Задайте их в «Настройках целей».' : ''} Ниже — успешные сделки сотрудников за месяц.</div>}
       {rows.map(row => {
         const target = goal(row), value = done(row), percent = target ? Math.round(100 * value / target) : null;
         return <div className={`goals-row ${row.kind}${target && value < target ? ' behind' : ''}`} key={`${row.kind}:${row.user_id ?? 'total'}`}>

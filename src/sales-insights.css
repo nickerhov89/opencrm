@@ -1,0 +1,15 @@
+.insights{min-width:0;overflow:auto;padding:20px;margin-block:12px;font-size:13px}
+.insights p{line-height:1.5;opacity:.85}
+.insights table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.insights :is(td,th){padding:12px 10px;text-align:right;border-bottom:1px solid #8798aa35;white-space:nowrap}
+.insights :is(td,th):first-child{text-align:left}
+.insights th button{color:inherit;background:none;border:0;padding:0;font-weight:600}
+.insights tfoot{font-weight:700;background:#8098ab14}
+.insights summary{cursor:pointer}
+.insights .projection{display:grid;grid-template-columns:repeat(auto-fit,minmax(195px,1fr));gap:12px;margin:16px 0}
+.projection>div{padding:18px;background:#6499db12;border-top:3px solid #669ce0}
+.projection strong{display:block;font-size:19px;margin:8px 0}
+.insight-bar{display:grid;align-items:center;grid-template-columns:minmax(90px,1fr) minmax(40px,1fr) auto;gap:10px;padding:9px 0}
+.insight-bar progress{width:100%;accent-color:#598ed4}
+.insight-bar span{overflow-wrap:anywhere}
+.insight-bar b{font-size:12px;font-weight:500}

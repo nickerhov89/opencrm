@@ -92,11 +92,11 @@ export function registerReports(app, db, {auth, admin, audit}) {
     const [year, number] = month.split('-').map(Number);
     const next = number === 12 ? `${year + 1}-01` : `${year}-${String(number + 1).padStart(2, '0')}`;
     const bounds=await accountRange(db,`${month}-01`,`${next}-01`);
-    const rows = await db.prepare(`SELECT u.id user_id,u.name,u.disabled_at,g.amount goal_amount,g.deals goal_deals,
+    const rows = await db.prepare(`SELECT u.id user_id,u.name,u.disabled_at,ug.name team,g.amount goal_amount,g.deals goal_deals,
       (SELECT COUNT(*) FROM deals d JOIN stages s ON s.id=d.stage_id WHERE d.deleted_at IS NULL AND s.kind='won' AND d.owner_id=u.id AND sqlite_ts(d.closed_at)>=?::timestamp AND sqlite_ts(d.closed_at)<?::timestamp) won_deals,
       (SELECT COALESCE(SUM(d.amount),0) FROM deals d JOIN stages s ON s.id=d.stage_id WHERE d.deleted_at IS NULL AND s.kind='won' AND d.owner_id=u.id AND sqlite_ts(d.closed_at)>=?::timestamp AND sqlite_ts(d.closed_at)<?::timestamp) won_amount
-      FROM users u LEFT JOIN sales_goals g ON g.user_id=u.id AND g.month=? ORDER BY u.name`).all(...bounds,...bounds,month);
-    const people = rows.filter(row => !row.disabled_at || row.goal_amount != null).map(row => ({user_id: Number(row.user_id), name: row.name, goal_amount: Number(row.goal_amount) || 0, goal_deals: Number(row.goal_deals) || 0, won_amount: Number(row.won_amount) || 0, won_deals: Number(row.won_deals) || 0}));
+      FROM users u LEFT JOIN user_groups ug ON ug.id=u.group_id LEFT JOIN sales_goals g ON g.user_id=u.id AND g.month=? ORDER BY u.name`).all(...bounds,...bounds,month);
+    const people = rows.filter(row => !row.disabled_at || row.goal_amount != null).map(row => ({user_id: Number(row.user_id), name: row.name, team:row.team, goal_amount: Number(row.goal_amount) || 0, goal_deals: Number(row.goal_deals) || 0, won_amount: Number(row.won_amount) || 0, won_deals: Number(row.won_deals) || 0}));
     const sum = key => people.reduce((total, person) => total + person[key], 0);
     return {month, people, total: {goal_amount: sum('goal_amount'), goal_deals: sum('goal_deals'), won_amount: sum('won_amount'), won_deals: sum('won_deals')}};
   }
