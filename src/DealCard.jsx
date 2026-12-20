@@ -41,9 +41,9 @@ export default function DealCard({deal,onOpen,onDragStart,onDragEnd,dragging=fal
   const person=deal.contact_name||deal.company_name||'Сделка #'+deal.id;
   const caption=deal.contact_name&&deal.company_name&&deal.company_name!==deal.contact_name?`${person}, ${deal.company_name}`:person;
   const renderField=key=>{
-    if(key==='client')return <span className="card-client" title={caption}>{showAvatar&&<i className="card-client-avatar" aria-hidden="true">{person.trim().slice(0,1).toLocaleUpperCase('ru-RU')}</i>}<span className="card-client-label">{caption}</span>{deal.contact_count>1&&<em>+{deal.contact_count-1}</em>}</span>;
+    if(key==='client')return <span className="card-client" title={caption}>{showAvatar&&<i className="card-client-avatar" aria-hidden="true">{person.trim().slice(0,1).toLocaleUpperCase('ru-RU')}</i>}<span className="card-client-label">{/^Контакт #\d+$/.test(caption)?'...':caption}</span>{deal.contact_count>1&&<em>+{deal.contact_count-1}</em>}</span>;
     if(key==='created')return <small className="card-updated">{formatTimestamp(deal.created_at,{day:'2-digit',month:'2-digit',year:'numeric'})}</small>;
-    if(key==='updated')return <small className="card-updated">{updatedLabel(deal.updated_at)}</small>;
+    if(key==='updated')return <small className="card-updated" title="Время последнего обновления">{updatedLabel(deal.updated_at)}</small>;
     if(key==='owner')return <span className="card-owner-name" title={deal.owner_name||undefined}>{deal.owner_name||'Без ответственного'}</span>;
     if(key==='amount')return Number(deal.amount)>0?<b className="card-amount">{money(deal.amount)}</b>:null;
     if(key==='source'){const value=deal.source||sourceField(customFields,customValues);return value?<span className="card-source" title={value}>{value}</span>:null}
@@ -55,14 +55,18 @@ export default function DealCard({deal,onOpen,onDragStart,onDragEnd,dragging=fal
     return null;
   };
   const rows=[];
-  for(let i=0;i<fields.length;i+=2){
-    const fieldsInRow=fields.slice(i,i+2).flatMap(key=>{
+  // В стандартном виде срок находится справа от источника и тегов.
+  const standard=fields.join(',')===defaultDealCardFields.join(',');
+  const lines=standard?[fields.slice(0,2),fields.slice(2,4),fields.slice(4)]
+    :Array.from({length:Math.ceil(fields.length/2)},(_,i)=>fields.slice(i*2,i*2+2));
+  for(const [i,line] of lines.entries()){
+    const fieldsInRow=line.flatMap(key=>{
       const content=renderField(key);
       return content?[<React.Fragment key={key}>{content}</React.Fragment>]:[];
     });
     rows.push(fieldsInRow.length?<div className="card-data-row" key={i}>{fieldsInRow}</div>:null);
   }
-  return <article role="button" tabIndex={0} aria-label={`Открыть сделку ${deal.name}`} draggable onDragStart={event=>{event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',String(deal.id));onDragStart?.(deal.id)}} onDragEnd={()=>onDragEnd?.()} className={'deal-card'+(dragging?' is-dragging':'')} onClick={()=>onOpen(deal.id)} onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();onOpen(deal.id)}}}>
+  return <article role="button" tabIndex={0} aria-label={`Открыть сделку ${deal.name}`} draggable onDragStart={event=>{event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',String(deal.id));onDragStart?.(deal.id)}} onDragEnd={()=>onDragEnd?.()} className={'deal-card'+(standard?' standard-deal-card':'')+(dragging?' is-dragging':'')} onClick={()=>onOpen(deal.id)} onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();onOpen(deal.id)}}}>
     {rows[0]}
     <div className="card-title">{deal.name}</div>
     {rows.slice(1)}

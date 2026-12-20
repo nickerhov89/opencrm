@@ -13,7 +13,8 @@ export default function TaskFilter({onDeleted,pipelines=[],filter,state,tasks,us
       const main=input?.closest('main');
       if(!main||window.innerWidth<=600){setPosition({});return}
       const left=input.getBoundingClientRect().left-main.getBoundingClientRect().left;
-      setPosition({left:Math.max(12,Math.min(left,main.clientWidth-572))});
+      const width=Math.min(1290,Math.max(560,main.clientWidth-565),main.clientWidth-24);
+      setPosition({width,left:Math.max(12,Math.min(left-14,main.clientWidth-width-12))});
     };
     align();
     window.addEventListener('resize',align);

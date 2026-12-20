@@ -31,7 +31,17 @@ function Metric({ title, value, change, tone = 'violet', footer, onClick }) {
 }
 
 export default function Dashboard({ accountName='OpenCRM', api, onError, deals, tasks, users, currentUser, onDeal, onTasks, onMenu }) {
-  const [period, setPeriod] = useState('today');
+  const periodKey='opencrm.dashboard.period.'+currentUser.id;
+  const [period, setPeriod] = useState(()=>{
+    try{
+      const saved=localStorage.getItem(periodKey);
+      if(['today','yesterday','week','month'].includes(saved))return saved;
+    }catch{}
+    return 'month';
+  });
+  useEffect(()=>{
+    if(period!=='custom')try{localStorage.setItem(periodKey,period)}catch{}
+  },[periodKey,period]);
   const [scope, setScope] = useState('all');
   const [query, setQuery] = useState('');
   const [eventsOpen, setEventsOpen] = useState(false);
@@ -44,6 +54,14 @@ export default function Dashboard({ accountName='OpenCRM', api, onError, deals, 
   const [data,setData]=useState({overdue:0,completed:0,todo:0,without:{n:0,amount:0},sources:[],periodDealCount:0,managerRows:[],recent:[],events:[]});
   const show = key => visible[key] !== false;
   const changeVisible = key => setVisible(old => { const next = { ...old, [key]: !show(key) }; localStorage.setItem('opencrm-dashboard-tiles-'+currentUser.id, JSON.stringify(next)); return next; });
+  function showTasks(kind){
+    const filter=scope==='mine'?{owner:String(currentUser.id)}:{};
+    const last=new Date(end);
+    last.setDate(last.getDate()-1);
+    if(kind==='done')Object.assign(filter,{closedFrom:dateField(start),closedTo:dateField(last)});
+    if(kind==='overdue')filter.preset='overdue';
+    onTasks(kind==='done'?'done':'open',filter);
+  }
   const [start, end] = useMemo(() => rangeFor(period, from, to), [period, from, to]);
   useEffect(()=>{let active=true;const params=new URLSearchParams({from:dateField(start),to:dateField(end),scope,q:query});api('/dashboard?'+params).then(result=>{if(active)setData(result)}).catch(error=>{if(active)onError(error)});return()=>{active=false}},[api,start,end,scope,query,deals,tasks]);
   const sources=data.sources.map(item=>[item.name,item.count]);
@@ -58,9 +76,9 @@ export default function Dashboard({ accountName='OpenCRM', api, onError, deals, 
     <div className="dash-top"><button className="dash-mobile-menu" aria-label="Открыть меню" onClick={onMenu}><Menu size={21}/></button><div className="dash-logo">open<span>CRM.</span></div><label className="dash-search"><Search size={18}/><input placeholder="Поиск" value={query} onChange={e => setQuery(e.target.value)}/>{query && <button aria-label="Очистить поиск" onClick={() => setQuery('')}><X size={15}/></button>}</label><button className="dash-events" onClick={() => setEventsOpen(!eventsOpen)}><ListFilter size={20}/> СОБЫТИЯ</button></div>
     <div className="dash-center"><h1>{accountName}</h1><div className="dash-controls"><div className="dash-segment" aria-label="Период">{[['today', 'Сегодня'], ['yesterday', 'Вчера'], ['week', 'Неделя'], ['month', 'Месяц'], ['custom', 'Период']].map(([key, label]) => <button key={key} className={period === key ? 'selected' : ''} onClick={() => setPeriod(key)}>{key === 'custom' && <CalendarDays size={14}/>} {label}</button>)}</div><div className="dash-segment scope" aria-label="Ответственные"><button className={scope === 'all' ? 'selected' : ''} onClick={() => setScope('all')}>Все</button><button className={scope === 'mine' ? 'selected' : ''} onClick={() => setScope('mine')}>Мои</button></div><div className="dash-config-wrap"><button className="dash-config" onClick={() => setConfigOpen(!configOpen)}><Settings2 size={17}/> Настроить <ChevronDown size={14}/></button>{configOpen && <div className="dash-config-pop"><b>Показывать плитки</b>{tileNames.map(([key, label]) => <button key={key} onClick={() => changeVisible(key)}><span className={show(key) ? 'dash-check checked' : 'dash-check'}>{show(key) && <Check size={12}/>}</span>{label}</button>)}</div>}</div></div>{period === 'custom' && <div className="dash-dates"><label>С <input type="date" value={from} max={to} onChange={e => setFrom(e.target.value)}/></label><label>По <input type="date" value={to} min={from} onChange={e => setTo(e.target.value)}/></label></div>}</div>
     <div className="dash-tiles"><div className="dash-four">
-      {show('overdue') && <Metric title="ПРОСРОЧЕННЫЕ ЗАДАЧИ" value={data.overdue} footer="всего" tone="violet" onClick={onTasks}/>}
-      {show('done') && <Metric title="ВЫПОЛНЕННЫЕ ЗАДАЧИ" value={data.completed} footer={periodLabel} tone="green" onClick={onTasks}/>}
-      {show('todo') && <Metric title="ЗАДАЧИ К ВЫПОЛНЕНИЮ" value={data.todo} footer={periodLabel} tone="violet" onClick={onTasks}/>}
+      {show('overdue') && <Metric title="ПРОСРОЧЕННЫЕ ЗАДАЧИ" value={data.overdue} footer="всего" tone="violet" onClick={()=>showTasks('overdue')}/>}
+      {show('done') && <Metric title="ВЫПОЛНЕННЫЕ ЗАДАЧИ" value={Number(data.completed)+Number(data.deletedCompletions||0)} footer={data.deletedCompletions?`${periodLabel} · доступно ${data.completed}, удалено ${data.deletedCompletions}`:periodLabel} tone="green" onClick={()=>showTasks('done')}/>}
+      {show('todo') && <Metric title="ЗАДАЧИ К ВЫПОЛНЕНИЮ" value={data.todo} footer={'Из них '+(data.dueInPeriod??0)+' со сроком в периоде'} tone="violet" onClick={()=>showTasks('todo')}/>}
       {show('without') && <Metric title="СДЕЛОК БЕЗ ЗАДАЧ" value={data.without.n} footer={money(data.without.amount)} tone="violet"/>}
     </div>
       {show('goal')&&data.sales_goal&&<section className="dash-tile"><h2>ПЛАН И ФАКТ · {data.sales_goal.month}</h2><p>{data.sales_goal.personal?'Мой план':'План команды'} за календарный месяц по времени аккаунта</p><p>Выиграно: <b>{money(data.sales_goal.won_amount)}</b> · {data.sales_goal.won_deals} сделок</p><p>План: {data.sales_goal.goal_amount?money(data.sales_goal.goal_amount):'не задан'} · {data.sales_goal.goal_deals||'—'} сделок</p><p>Прогноз к концу месяца: <b>{money(data.sales_goal.forecast)}</b></p><small>Факт бюджета / прошедшие календарные дни × дней в месяце. Не вероятность закрытия открытых сделок.</small></section>}

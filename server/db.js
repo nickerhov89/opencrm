@@ -406,6 +406,13 @@ BEGIN
   RETURN NULL;
 END $$;
 -- Who completed a task: the employee acting in the transaction (NULL for the API, robots and imports).
+-- История завершений живёт отдельно от состояния задачи. Окончательная очистка удаляет её.
+CREATE TABLE IF NOT EXISTS amo_task_completions (
+  event_id TEXT PRIMARY KEY,
+  task_id BIGINT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  occurred_at TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS amo_task_completions_time ON amo_task_completions(occurred_at,task_id);
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS created_by BIGINT REFERENCES users(id) ON DELETE SET NULL;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS completed_by BIGINT REFERENCES users(id) ON DELETE SET NULL;
 ALTER TABLE contacts ADD COLUMN IF NOT EXISTS merged_into_id BIGINT REFERENCES contacts(id) ON DELETE CASCADE;

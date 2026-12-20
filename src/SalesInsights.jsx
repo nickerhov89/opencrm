@@ -11,6 +11,7 @@ export function Forecast({rows}){
  const estimate=(days,key)=>sample.reduce((acc,r)=>acc+Number(r[key])*Number(r['w'+days])/Number(r.sample),0);
  return <section className="analytics-white insights">
   <h3>ПРОГНОЗ ПРОДАЖ OPENCRM</h3>
+  <p>Прогноз от сегодняшней даты по текущим сделкам воронки. Выбранный период относится к отчёту о движении сделок.</p>
   <p>Сейчас в работе {fmt(sum(rows,'n'))} сделок на {money(sum(rows,'amount'))}. Для прогноза достаточно истории у {fmt(sum(sample,'n'))} сделок.</p>
   <div className="projection">{horizons.map(days=><div key={days}>Через {days} дней<strong>{sample.length?money(estimate(days,'amount')):'Недостаточно данных'}</strong>{sample.length>0&&<>Ожидаемое число продаж · {fmt(estimate(days,'n'))}</>}</div>)}</div>
   <details><summary>Как рассчитан прогноз по этапам</summary>

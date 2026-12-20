@@ -41,7 +41,7 @@ export async function eventReport(db,req,pid,bounds,taskScope){
     where.push(`position(lower(?) in lower(concat_ws(' ',a.event,a.deal_name,a.before_stage,a.after_stage,u.name${q.entity==='task'?',a.related_name':''})))>0`);
     args.push(q.eventSearch.trim().slice(0,150));
   }
-  const rows=await db.prepare(`SELECT a.*,u.name author FROM (${sql}) a LEFT JOIN users u ON u.id=a.user_id
+  const rows=await db.prepare(`SELECT a.*,u.name author,count(*) OVER() AS event_count FROM (${sql}) a LEFT JOIN users u ON u.id=a.user_id
     WHERE ${where.join(' AND ')} ORDER BY sqlite_ts(a.created_at) DESC,a.id DESC LIMIT ? OFFSET ?`).all(...args,size+1,offset);
-  return {events:rows.slice(0,size),moreEvents:rows.length>size};
+  return {totalEvents:Number(rows[0]?.event_count||0),events:rows.slice(0,size).map(({event_count,...event})=>event),moreEvents:rows.length>size};
 }
