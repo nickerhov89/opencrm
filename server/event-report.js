@@ -13,12 +13,14 @@ export async function eventReport(db,req,pid,bounds,taskScope){
     args.push(q.entity,...scope.params);
   }else if(q.entity==='task'){
     sql=`SELECT t.id||ev.kind id,ev.kind||' · '||t.title AS event,ev.at_time created_at,ev.actor user_id,
-      coalesce(d.name,c.name,co.name,'Задача #'||t.id) deal_name,t.deal_id,NULL::bigint entity_id,NULL::text before_stage,NULL::text after_stage
+      t.title deal_name,t.deal_id,t.id entity_id,t.completed_at,concat_ws(' ',d.name,c.name,co.name) related_name,NULL::text before_stage,NULL::text after_stage
       FROM tasks t LEFT JOIN deals d ON d.id=t.deal_id LEFT JOIN stages s ON s.id=d.stage_id
       LEFT JOIN contacts c ON c.id=t.contact_id AND c.deleted_at IS NULL LEFT JOIN companies co ON co.id=t.company_id AND co.deleted_at IS NULL
       CROSS JOIN LATERAL (VALUES ('Создана',t.created_at,t.created_by),('Завершена',t.completed_at,t.completed_by)) ev(kind,at_time,actor)
       WHERE t.deleted_at IS NULL AND d.deleted_at IS NULL AND (s.pipeline_id=? OR t.deal_id IS NULL) AND (${taskScope.sql})`;
     args.push(pid,...taskScope.params);
+    if(q.eventType==='created')sql+=" AND ev.kind='Создана'";
+    if(q.eventType==='completed')sql+=" AND ev.kind='Завершена'";
   }else{
     sql=`SELECT a.id::text id,a.event,a.created_at,a.user_id,d.name deal_name,a.deal_id,NULL::bigint entity_id,
       src.name before_stage,dst.name after_stage FROM activity a JOIN deals d ON d.id=a.deal_id JOIN stages s ON s.id=d.stage_id
@@ -31,8 +33,12 @@ export async function eventReport(db,req,pid,bounds,taskScope){
   const where=['sqlite_ts(a.created_at)>=?::timestamp','sqlite_ts(a.created_at)<?::timestamp'];
   args.push(...bounds);
   if(Number.isSafeInteger(Number(q.author))&&Number(q.author)>0){where.push('a.user_id=?');args.push(Number(q.author))}
-  if(typeof q.eventSearch==='string'&&q.eventSearch.trim()){
-    where.push("position(lower(?) in lower(concat_ws(' ',a.event,a.deal_name,a.before_stage,a.after_stage)))>0");
+  const number=typeof q.eventSearch==='string' && /^#([0-9]{1,19})$/.exec(q.eventSearch.trim());
+  if(number){
+    where.push((['task','contact','company'].includes(q.entity)?'a.entity_id':'a.deal_id')+'::text=?');
+    args.push(number[1]);
+  }else if(typeof q.eventSearch==='string'&&q.eventSearch.trim()){
+    where.push(`position(lower(?) in lower(concat_ws(' ',a.event,a.deal_name,a.before_stage,a.after_stage,u.name${q.entity==='task'?',a.related_name':''})))>0`);
     args.push(q.eventSearch.trim().slice(0,150));
   }
   const rows=await db.prepare(`SELECT a.*,u.name author FROM (${sql}) a LEFT JOIN users u ON u.id=a.user_id

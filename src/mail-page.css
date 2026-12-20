@@ -51,7 +51,11 @@
 .notify-head{display:flex;align-items:center;justify-content:space-between;padding:18px 18px 10px}
 .notify-head h2{font-size:12px;letter-spacing:.6px;margin:0;color:#384550}
 .notify-head button{border:0;background:none;color:#8795a1;display:grid;place-items:center}
-.notify-filters{display:flex;gap:4px;padding:0 14px 10px;border-bottom:1px solid #eceef0}
+.notify-head .notify-settings{margin-left:auto;margin-right:10px}
+.notify-search{display:flex;align-items:center;gap:8px;padding:0 14px 12px;font-size:12px;flex-wrap:wrap}
+.notify-search input[type=search]{flex:1;min-width:130px;border:1px solid #ccd4db;border-radius:3px;padding:6px 8px;background:transparent;color:inherit}
+.notify-search label{display:flex;align-items:center;gap:4px}
+.notify-filters{display:flex;flex-wrap:wrap;gap:4px;padding:0 14px 10px;border-bottom:1px solid #eceef0}
 .notify-filters button{border:1px solid #e1e5e8;background:#fff;border-radius:12px;padding:3px 11px;font-size:11px;color:#5f6c76}
 .notify-filters button.selected{background:#5b91e5;border-color:#5b91e5;color:#fff}
 .notify-list{flex:1;overflow:auto}
