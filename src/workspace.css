@@ -77,8 +77,8 @@
 .task-owner-picker{font:inherit;font-size:14px;color:inherit;background:transparent;max-width:190px;min-width:90px;height:32px;border:0;border-left:1px solid #939fa93d;padding-inline:8px;cursor:pointer}
 .task-owner-picker option{color:#343e48;background:white}
 @media(max-width:980px){.task-owner-picker{display:none}}
-.deal-detail .detail-tabs{overflow-x:auto;scrollbar-width:none;container-type:inline-size}
-@container (max-width:440px){
+.deal-detail .detail-tabs{overflow-x:auto;scrollbar-width:thin;container-type:inline-size;padding-right:4px}
+@container (max-width:424px){
   .deal-detail .detail-tabs button{padding-inline:5px;font-size:14px}
 }
 .deal-detail .custom-field-value:empty{min-height:25px;width:100%}

@@ -94,6 +94,8 @@ export default function TasksView({tasks:filtered,search,state,setState,filter,c
     return ()=>clearTimeout(timer);
   },[notice]);
   const groups=useMemo(()=>Object.groupBy(filtered,classify),[filtered,clock]);
+  // В выходные остаток недели уже занят колонками «Сегодня» и «Завтра».
+  const showWeek=!!groups.week?.length||![0,6].includes(accountCalendarDate(new Date(clock)).getDay());
   async function move(task,schedule){
     if(moving)return;
     setMoving(true);
@@ -133,7 +135,7 @@ export default function TasksView({tasks:filtered,search,state,setState,filter,c
   let content;
   if(['day','week','month'].includes(mode)) content=<TaskCalendar key={focusDate} focusDate={focusDate} tasks={filtered} mode={mode} onModeChange={onModeChange} onInspect={setSelected}/>;
   else if(mode==='list') content=<TaskList tasks={filtered} state={state} setState={setState} search={search} filter={filter} users={users} currentUserId={currentUserId} onInspect={setSelected} onDeal={onDeal} onEntity={onEntity} onBulk={onBulk} canDelete={canDelete} canEdit={canEdit}/>;
-  else content=<div className="tasks-board"><div className="task-lane"><Group title="ПРОСРОЧЕННЫЕ ЗАДАЧИ" period="overdue" items={groups.overdue||[]} accent="#e78b8d" {...props}/></div><div className="task-lane"><Group title="ЗАДАЧИ НА СЕГОДНЯ" period="today" items={groups.today||[]} accent="#a0d1ba" {...props}/></div><div className="task-lane"><Group title="ЗАДАЧИ НА ЗАВТРА" period="tomorrow" items={groups.tomorrow||[]} accent="#c7c8cb" {...props}/></div><div className="task-lane task-lane-upcoming"><Group title="ЗАДАЧИ НА ЭТУ НЕДЕЛЮ" period="week" items={groups.week||[]} initialLimit={3} accent="#c7c8cb" {...props}/><Group title="ЗАДАЧИ НА СЛЕДУЮЩУЮ НЕДЕЛЮ" period="nextweek" items={groups.nextweek||[]} initialLimit={3} accent="#c7c8cb" {...props}/><Group title="ЗАДАЧИ НА МЕСЯЦ" period="month" items={groups.month||[]} initialLimit={3} accent="#c7c8cb" {...props}/><Group title="ЗАДАЧИ НА БУДУЩЕЕ" period="future" items={groups.future||[]} initialLimit={3} accent="#c7c8cb" {...props}/></div></div>;
+  else content=<div className="tasks-board"><div className="task-lane"><Group title="ПРОСРОЧЕННЫЕ ЗАДАЧИ" period="overdue" items={groups.overdue||[]} accent="#e78b8d" {...props}/></div><div className="task-lane"><Group title="ЗАДАЧИ НА СЕГОДНЯ" period="today" items={groups.today||[]} accent="#a0d1ba" {...props}/></div><div className="task-lane"><Group title="ЗАДАЧИ НА ЗАВТРА" period="tomorrow" items={groups.tomorrow||[]} accent="#c7c8cb" {...props}/></div><div className="task-lane task-lane-upcoming">{showWeek&&<Group title="ЗАДАЧИ НА ЭТУ НЕДЕЛЮ" period="week" items={groups.week||[]} initialLimit={3} accent="#c7c8cb" {...props}/>}<Group title="ЗАДАЧИ НА СЛЕДУЮЩУЮ НЕДЕЛЮ" period="nextweek" items={groups.nextweek||[]} initialLimit={3} accent="#c7c8cb" {...props}/><Group title="ЗАДАЧИ НА МЕСЯЦ" period="month" items={groups.month||[]} initialLimit={3} accent="#c7c8cb" {...props}/><Group title="ЗАДАЧИ НА БУДУЩЕЕ" period="future" items={groups.future||[]} initialLimit={3} accent="#c7c8cb" {...props}/></div></div>;
   return <>{content}{notice&&<div className="task-notice" role="status">{notice}</div>}
     {selected&&<TaskResultDialog task={selected} onMove={move} initialDate={initialDate} moving={moving} canEdit={canEdit} onClose={()=>{setSelected(null);setInitialDate('')}} onEdit={onEdit} onDeal={onDeal} onEntity={onEntity} onComplete={onComplete} onReopen={onReopen} onDelete={onDelete} canDelete={canDelete}/>}</>;
 }
