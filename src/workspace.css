@@ -73,3 +73,22 @@
 .account-panel button:first-of-type{margin-top:16px;border-top:1px solid #8994a140}
 .account-panel button:hover{background:#649ad622}
 :root[data-theme=dark] .account-panel{background:#172c3b;color:#dce6ed}
+
+.task-owner-picker{font:inherit;font-size:14px;color:inherit;background:transparent;max-width:190px;min-width:90px;height:32px;border:0;border-left:1px solid #939fa93d;padding-inline:8px;cursor:pointer}
+.task-owner-picker option{color:#343e48;background:white}
+@media(max-width:980px){.task-owner-picker{display:none}}
+.deal-detail .detail-tabs{overflow-x:auto;scrollbar-width:none;container-type:inline-size}
+@container (max-width:440px){
+  .deal-detail .detail-tabs button{padding-inline:5px;font-size:14px}
+}
+.deal-detail .custom-field-value:empty{min-height:25px;width:100%}
+.deal-detail .custom-field-value:empty:hover{background:#7598bc14}
+.deal-layout-settings{padding:16px 22px;overflow:auto;flex:1;font-size:14px}
+.deal-layout-settings h3{margin:0}
+.deal-layout-item,.deal-layout-actions,.deal-layout-item label{display:flex;align-items:center;gap:8px}
+.deal-layout-actions{flex-wrap:wrap;margin-bottom:12px}
+.deal-layout-item{border-bottom:1px solid #96a3b333;min-height:36px}
+.deal-layout-item label{flex:1;overflow-wrap:anywhere;cursor:pointer}
+.deal-layout-settings button:not(.blue-btn){border:0;background:none;color:inherit;cursor:pointer;padding:5px}
+.deal-layout-settings button:not(.blue-btn):hover{background:#97a9bc24}
+.deal-layout-item button:disabled{opacity:.3}
