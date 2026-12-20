@@ -270,7 +270,9 @@ app.get('/api/me/avatar',auth,async(req,res)=>{if(!/^avatar-[a-f0-9]{48}$/.test(
 app.put('/api/me/notification-preferences',auth,async(req,res)=>{
   const body=req.body,types=['task_due','task_overdue','email','chat','lead'];
   if(!body||types.some(key=>typeof body[key]!=='boolean')||!/^([01]\d|2[0-3]):[0-5]\d$/.test(body.quiet_from)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(body.quiet_to))return fail(res,400,'Проверьте типы уведомлений и время');
-  const saved=Object.fromEntries([...types.map(key=>[key,body[key]]),['quiet_from',body.quiet_from],['quiet_to',body.quiet_to]]);
+  const reminder=body.reminder_minutes===undefined?60:body.reminder_minutes;
+  if(![5,10,15,30,60,120,1440].includes(reminder))return fail(res,400,'Проверьте интервал напоминания');
+  const saved=Object.fromEntries([['reminder_minutes',reminder],...types.map(key=>[key,body[key]]),['quiet_from',body.quiet_from],['quiet_to',body.quiet_to]]);
   await db.prepare('UPDATE users SET notification_preferences=? WHERE id=?').run(JSON.stringify(saved),req.user.id);res.json({notification_preferences:JSON.stringify(saved)});
 });
 app.get('/api/pipelines/:id/view-preferences',auth,async(req,res)=>res.json(await db.prepare('SELECT sort_key,direction,density,task_visibility FROM deal_view_preferences WHERE user_id=? AND pipeline_id=?').get(req.user.id,int(req.params.id))||{sort_key:'updated',direction:'desc',density:'comfortable',task_visibility:'all'}));
