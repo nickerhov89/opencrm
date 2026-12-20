@@ -49,7 +49,7 @@
   .topbar:has(.task-periods) .blue-btn{width:152px;font-size:12px;padding-inline:6px}
   .topbar .task-periods button{font-size:14px;letter-spacing:.25px;font-weight:700}
   .tasks-board:has(.task-lane){gap:0}
-  .tasks-board .task-lane{--task-lane-width:min(364px,calc(25% - 1px));scrollbar-gutter:stable;scrollbar-width:thin}
+  .tasks-board .task-lane{--task-lane-width:min(366.6667px,calc(25% - 1px));scrollbar-gutter:stable;scrollbar-width:thin}
   .tasks-board .task-lane .task-group{max-width:350px;margin-inline:auto}
   .tasks-board .task-group-head{padding-top:15px}
   .tasks-board .task-group-head h3{font-size:12px;line-height:17px}
