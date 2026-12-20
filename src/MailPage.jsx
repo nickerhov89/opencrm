@@ -7,7 +7,7 @@ import {ReplyForm} from './DealEmail.jsx';
 import './mail-page.css';
 import {canMail} from './access.js';
 
-const folders=[['inbox','Входящие'],['unread','Непрочитанные'],['sent','Отправленные'],['unlinked','Без сделки'],['all','Все письма'],['trash','Корзина']];
+const folders=[['inbox','Входящие'],['unread','Непрочитанные'],['sent','Исходящие'],['unlinked','Без сделки'],['all','Все письма'],['trash','Корзина']];
 const parseStamp=parseTimestamp;
 const listDate=s=>{const date=parseStamp(s);if(!date)return '';const now=new Date();return date.toDateString()===now.toDateString()?date.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}):date.toLocaleDateString('ru-RU',{day:'numeric',month:'short',...(date.getFullYear()!==now.getFullYear()?{year:'numeric'}:{})})};
 const fullDate=s=>formatTimestamp(s,{day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'});

@@ -92,3 +92,33 @@
 .deal-layout-settings button:not(.blue-btn){border:0;background:none;color:inherit;cursor:pointer;padding:5px}
 .deal-layout-settings button:not(.blue-btn):hover{background:#97a9bc24}
 .deal-layout-item button:disabled{opacity:.3}
+
+.task-owner-warning{font-size:13px;background:#e7ad331f;padding:6px 8px;margin-bottom:6px}
+.task-owner-warning button,.task-description-extra summary{background:none;border:0;cursor:pointer;color:#448bd2;font-size:13px}
+.deal-related-deals h3{margin:16px 0 8px;font-size:14px}
+.deal-related-deals .blue-btn{margin-top:12px}
+.journal-filters summary{cursor:pointer;font-size:14px;padding:6px 0;overflow-wrap:anywhere}
+.journal-filters .sales-controls{display:flex;flex-wrap:wrap;gap:8px}
+.journal-layout .events-head span{font-size:12px;line-height:19px}
+.journal-layout .analytics-section-heading{margin-bottom:6px}
+@media(min-width:1000px){
+  .top-search .task-active-filter[data-owner-only=true]{display:none}
+  .topbar:has(.task-owner-picker) .top-actions{padding-right:29px}
+  .tasks-board .task-lane{scrollbar-gutter:auto;scrollbar-width:none}
+  .tasks-board .task-lane .task-group{margin-inline:7px;max-width:calc(100% - 14px)}
+  .tasks-board .task-lane::-webkit-scrollbar{display:none}
+  .tasks-board{padding-right:32px}
+  .task-filter{height:min(401px,calc(100% - 80px))}
+  .task-filter .task-filter-columns{grid-template-columns:240px minmax(0,1fr)}
+  .task-filter .task-filter-properties{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));align-content:start;padding-top:16px}
+  .task-filter .task-filter-properties>label,.task-filter .task-filter-properties>label>select{font-size:14px}
+  .task-filter .task-filter-actions{padding-left:255px}
+  .deal-filter{width:min(1231px,calc(100% - 260px));height:min(695px,calc(100% - 85px))}
+  .deal-filter .deal-filter-columns{grid-template-columns:240px minmax(0,1fr) minmax(180px,22%)}
+  .deal-filter .deal-filter-presets button,.deal-filter .deal-filter-properties>label,.deal-filter .deal-filter-properties>label>input,.deal-filter .deal-filter-properties>label>select{font-size:14px}
+  .board.density-comfortable .standard-deal-card{min-height:89px;padding:5px}
+  .standard-deal-card .card-data-row:has(>.card-source){flex-wrap:nowrap;white-space:nowrap;gap:5px}
+  .standard-deal-card .card-data-row:has(>.card-source)>.card-tags{width:auto;flex:1 1 60px}
+  .standard-deal-card .card-data-row>.card-source{flex:0 1 auto;max-width:50%;overflow:hidden;text-overflow:ellipsis}
+  .standard-deal-card .card-data-row>.card-task-status{white-space:nowrap}
+}

@@ -48,7 +48,7 @@ export default function DealFilter({fields,filter,stages,users,deals,savedFilter
   // The panel starts under the magnifier of «Поиск и фильтр», as in amoCRM, and moves left only as
   // far as it needs to fit on the screen. Narrow screens keep the CSS placement.
   const panelRef=useRef(null),[left,setLeft]=useState(null);
-  useLayoutEffect(()=>{const place=()=>{const panel=panelRef.current,search=document.querySelector('.top-search'),parent=panel?.offsetParent;if(!panel||!search||!parent||window.innerWidth<=950)return setLeft(null);const box=parent.getBoundingClientRect(),start=search.getBoundingClientRect().left-box.left-12;setLeft(Math.max(10,Math.min(start,box.width-panel.offsetWidth-10)))};place();window.addEventListener('resize',place);return()=>window.removeEventListener('resize',place)},[]);
+  useLayoutEffect(()=>{const place=()=>{const panel=panelRef.current,search=document.querySelector('.top-search'),parent=panel?.offsetParent;if(!panel||!search||!parent||window.innerWidth<=950)return setLeft(null);const box=parent.getBoundingClientRect(),start=search.getBoundingClientRect().left-box.left-86;setLeft(Math.max(10,Math.min(start,box.width-panel.offsetWidth-10)))};place();window.addEventListener('resize',place);return()=>window.removeEventListener('resize',place)},[]);
   const [saveName,setSaveName]=useState(''),[saving,setSaving]=useState(false);
   useEffect(()=>setDraft(filter),[filter]);
   const sources=useMemo(()=>[...new Set(deals.map(d=>String(d.source||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru')).slice(0,30),[deals]);

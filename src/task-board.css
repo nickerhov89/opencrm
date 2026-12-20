@@ -49,15 +49,15 @@
   .topbar:has(.task-periods) .blue-btn{width:152px;font-size:12px;padding-inline:6px}
   .topbar .task-periods button{font-size:14px;letter-spacing:.25px;font-weight:700}
   .tasks-board:has(.task-lane){gap:0}
-  .tasks-board .task-lane{--task-lane-width:min(366.6667px,calc(25% - 1px));scrollbar-gutter:stable;scrollbar-width:thin}
+  .tasks-board .task-lane{--task-lane-width:min(364px,calc(25% - 1px));scrollbar-gutter:stable;scrollbar-width:thin}
   .tasks-board .task-lane .task-group{max-width:350px;margin-inline:auto}
   .tasks-board .task-group-head{padding-top:15px}
   .tasks-board .task-group-head h3{font-size:12px;line-height:17px}
   .tasks-board .task-group-head span{font-size:13px}
-  .tasks-board .task-board-card{min-height:88px;padding:5px 8px 6px}
+  .tasks-board .task-board-card{min-height:87px;padding:5px 8px;margin-bottom:5px}
   .tasks-board .task-card-first{min-height:18px}
   .tasks-board .task-person,.tasks-board .task-due{font-size:13px;line-height:17px}
   .tasks-board .task-stage{font-size:13px;line-height:16px;padding:0 4px}
   .tasks-board .task-deal{font-size:15px;line-height:21px;padding:0}
-  .tasks-board .task-description{font-size:13px;line-height:16px;margin-top:1px}
+  .tasks-board .task-description{font-size:13px;line-height:17px;margin-top:1px}
 }

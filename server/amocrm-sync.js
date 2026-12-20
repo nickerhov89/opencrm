@@ -520,6 +520,7 @@ export async function runSyncCycle(db, client, config, {log = console.log} = {})
       WHERE t.id=a.id AND t.created_by IS NULL`,[authors.map(a=>a[0]),authors.map(a=>a[1])]);
     })();
   }
+  if (!dry) await recordCompletions(db,changes.events_history,false);
   if (!dry) await syncStageEvents(db, changes.events_history, userMap);
 
   // Notes are only added; the card history comes from amoCRM events, as in the move. Rows whose record
@@ -676,6 +677,28 @@ export async function syncLog(db, {after = 0, limit = 100, action = '', entityTy
 }
 
 // Background loop: one cycle at a time, the next one AMOCRM_SYNC_INTERVAL_SEC after the previous ends.
+// В цикле ID уже переведены в локальные. При первой загрузке используем только подтверждённые пары.
+async function recordCompletions(db,events,remoteIds){
+  const rows=events.filter(e=>e.type==='task_completed'&&e.entity_type==='task'&&e.id&&
+    Number.isSafeInteger(Number(e.entity_id))&&Number(e.created_at)>0&&Number.isFinite(Number(e.created_at)));
+  if(!rows.length)return;
+  await db.query(`INSERT INTO amo_task_completions(event_id,task_id,occurred_at)
+    SELECT e.event_id,t.id,to_timestamp(e.stamp) AT TIME ZONE 'UTC'
+    FROM unnest($1::text[],$2::bigint[],$3::bigint[]) e(event_id,task_id,stamp)
+    ${remoteIds?"JOIN amocrm_sync_links l ON l.entity_type='task' AND l.amo_id=e.task_id":''}
+    JOIN tasks t ON t.id=${remoteIds?'l.opencrm_id':'e.task_id'}
+    ON CONFLICT (event_id) DO NOTHING`,[rows.map(e=>String(e.id)),rows.map(e=>Number(e.entity_id)),rows.map(e=>Number(e.created_at))]);
+}
+
+async function seedCompletions(db,client){
+  const key='amo_task_completion_seed_v1';
+  if(await setting(db,key))return;
+  const since=Math.floor(Date.now()/1000)-35*86400;
+  const events=await client.list('/api/v4/events','events',{'filter[type]':'task_completed','filter[created_at][from]':since},100);
+  await recordCompletions(db,events,true);
+  await saveSetting(db,key,{since});
+}
+
 export function startAmoSync(db, client, config = syncConfig(), {log = console.log} = {}) {
   if (config.mode === 'off') return null;
   log(`amoCRM sync: режим ${config.mode}${config.mode === 'both' ? `, запись в amoCRM — ${config.toAmo === 'on' ? 'включена' : 'пробная (dry_run)'}` : ''}, главная CRM — ${config.primary === 'amo' ? 'amoCRM' : 'OpenCRM'}`);
@@ -685,6 +708,7 @@ export function startAmoSync(db, client, config = syncConfig(), {log = console.l
     state.last_started_at = new Date().toISOString();
     try {
       const counts = await runSyncCycle(db, client, config, {log});
+      if(config.mode!=='dry_run')await seedCompletions(db,client).catch(()=>log('Не удалось дополнить историю завершений задач'));
       Object.assign(state, {last_finished_at: new Date().toISOString(), last_ok_at: new Date().toISOString(), last_error: null, last_counts: counts});
       const push = counts.to_amo || {};
       if (counts.created || counts.updated || counts.deleted || counts.conflicts || counts.errors || push.created || push.updated || push.errors) log(`amoCRM sync${config.mode === 'dry_run' ? ' (dry_run)' : ''}: ${JSON.stringify(counts)}`);

@@ -41,7 +41,7 @@ function TaskCard({task,onDeal,onEntity,onInspect,drag,fields}) {
     }} onDragEnd={drag.end} tabIndex={0} onClick={()=>onInspect(task)} onKeyDown={e=>{if(e.target===e.currentTarget&&['Enter',' '].includes(e.key)){e.preventDefault();onInspect(task)}}}>
     <div className="task-card-first">{fields.client!==false&&<span className="task-person">{contact||company||task.deal_name||'Без контакта'}{contact&&company&&<span className="task-company">, {company}</span>}</span>}{fields.stage!==false&&task.stage_name&&<span className="task-stage" style={{background:task.stage_color||'#dce7fb'}}>{task.stage_name}</span>}</div>
     {fields.deal!==false&&(task.deal_name||task.company_name||task.contact_name)&&<button className="task-deal" onClick={e=>{e.stopPropagation();if(task.deal_id)onDeal(task.deal_id);else if(task.company_id)onEntity('company',task.company_id);else if(task.contact_id)onEntity('contact',task.contact_id)}}>{task.deal_name||task.company_name||task.contact_name}</button>}
-    <div className={'task-due '+(group==='overdue'?'late':group==='today'?'due-today':'')}> {fields.date!==false&&taskBoardSchedule(task).replace(', ',' ')}{fields.owner!==false&&fields.date!==false?', ':''}{fields.owner!==false&&<span>{task.owner_name?'для '+task.owner_name:'Без ответственного'}</span>}</div>
+    <div className={'task-due '+(group==='overdue'?'late':group==='today'?'due-today':'')}> {fields.date!==false&&taskBoardSchedule(task)}{fields.owner!==false&&fields.date!==false?', ':''}{fields.owner!==false&&<span>{task.creator_name&&task.created_by!==task.owner_id?'от '+task.creator_name+' ':''}{task.owner_name?'для '+task.owner_name:'Без ответственного'}</span>}</div>
     <div className="task-description">{fields.type!==false&&<span className="task-type">◔ <b>{task.task_type||'Связаться'}:</b></span>} {task.title}</div>
     <button className="task-done" title={task.completed_at?'Посмотреть результат':'Завершить задачу'} onClick={e=>{e.stopPropagation();onInspect(task)}}><Check size={14}/></button>
   </article>;
@@ -49,14 +49,14 @@ function TaskCard({task,onDeal,onEntity,onInspect,drag,fields}) {
 
 export const taskNoun=count=>count%10===1&&count%100!==11?'задача':count%10>=2&&count%10<=4&&(count%100<12||count%100>14)?'задачи':'задач';
 
-function Group({title,items,accent,initialLimit=8,onDeal,onEntity,onInspect,drag,fields,period}) {
+function Group({title,items,accent,initialLimit=10,onDeal,onEntity,onInspect,drag,fields,period}) {
   const [limit,setLimit]=useState(initialLimit);
   const allowed=drag.task&&period!=='overdue'&&classify(drag.task)!==period;
   const active=allowed&&drag.target===period;
   return <section className={'task-group'+(allowed?' drop-ready':'')+(active?' drop-active':'')} data-period={period}
     onDragOver={e=>{if(allowed){e.preventDefault();e.dataTransfer.dropEffect='move';drag.hover(period)}}}
     onDragLeave={e=>{if(active&&(!(e.relatedTarget instanceof Node)||!e.currentTarget.contains(e.relatedTarget)))drag.hover(null)}}
-    onDrop={e=>{if(allowed){e.preventDefault();drag.drop(period)}}}><div className="task-group-head" style={{borderBottomColor:accent}}><h3>{title}</h3><span>{items.length} {taskNoun(items.length)}</span></div><div className="task-group-cards">{items.slice(0,limit).map(task=><TaskCard key={task.id} task={task} drag={drag} fields={fields} onDeal={onDeal} onEntity={onEntity} onInspect={onInspect}/>)}</div>{items.length>limit&&<button className="task-group-more" onClick={()=>setLimit(current=>current+initialLimit)}>Показать ещё</button>}</section>;
+    onDrop={e=>{if(allowed){e.preventDefault();drag.drop(period)}}}><div className="task-group-head" style={{borderBottomColor:accent}}><h3>{title}</h3><span>{items.length} {taskNoun(items.length)}</span></div><div className="task-group-cards">{items.slice(0,limit).map(task=><TaskCard key={task.id} task={task} drag={drag} fields={fields} onDeal={onDeal} onEntity={onEntity} onInspect={onInspect}/>)}</div>{items.length>limit&&<button className="task-group-more" onClick={()=>setLimit(current=>current+initialLimit)}>Показать еще</button>}</section>;
 }
 
 export function TaskResultDialog({task,onClose,onEdit,onDeal,onEntity,onComplete,onReopen,onDelete,canDelete,onMove,initialDate,moving=false,canEdit=true}){
