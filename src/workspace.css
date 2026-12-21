@@ -104,9 +104,7 @@
 @media(min-width:1000px){
   .top-search .task-active-filter[data-owner-only=true]{display:none}
   .topbar:has(.task-owner-picker) .top-actions{padding-right:29px}
-  .tasks-board .task-lane{scrollbar-gutter:auto;scrollbar-width:none}
   .tasks-board .task-lane .task-group{margin-inline:7px;max-width:calc(100% - 14px)}
-  .tasks-board .task-lane::-webkit-scrollbar{display:none}
   .tasks-board{padding-right:32px}
   .task-filter{height:min(401px,calc(100% - 80px))}
   .task-filter .task-filter-columns{grid-template-columns:240px minmax(0,1fr)}
