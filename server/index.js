@@ -18,6 +18,7 @@ import { createDb } from './db.js';
 import { parseCsv, quoteCsvCell } from './csv.js';
 import { registerIntegrations } from './integrations.js';
 import { registerMail, dealEmails, secretFilePath, emailSelect, emailView, hydrateEmails } from './mail.js';
+import { initTelegram, registerTelegram, sharedTelegram } from './telegram.js';
 import { registerNotifications } from './notifications.js';
 import { registerReports } from './reports.js';
 import { registerTeamChat, dealChat } from './team-chat.js';
@@ -1257,7 +1258,7 @@ app.get('/api/deals/:id',auth,async (req,res) => {
    JOIN deals other ON other.id=CASE WHEN l.deal_id=? THEN l.source_id ELSE l.deal_id END
    WHERE (l.deal_id=? OR l.source_id=?) AND other.deleted_at IS NULL AND (${renewalScope.sql}) ORDER BY other.id`).all(deal.id,deal.id,deal.id,...renewalScope.params);
   for(const row of renewals)row.messages=JSON.parse(row.messages||'[]');
-  res.json({...deal,renewals,stage_changes:changes,can_view_mail:req.access.canMail('read'),chat:await dealChat(db,deal.id,req.user.id),stage_since:stageSince,contacts,related_activity:relatedActivity,related_deals:relatedDeals,notes:await db.prepare('SELECT n.*,u.name author FROM notes n LEFT JOIN users u ON u.id=n.user_id WHERE deal_id=? ORDER BY n.id DESC').all(deal.id),communications:await db.prepare('SELECT c.*,u.name author FROM deal_communications c LEFT JOIN users u ON u.id=c.user_id WHERE c.deal_id=? ORDER BY c.id DESC').all(deal.id),activity:await db.prepare('SELECT a.*,u.name author FROM activity a LEFT JOIN users u ON u.id=a.user_id WHERE deal_id=? ORDER BY a.created_at DESC,a.id DESC LIMIT 500').all(deal.id),tasks,custom_fields:await customFieldsFor('deal',deal.id),attachments:req.access.policy?.files?.read===true?await attachmentsFor('deal',deal.id):[],emails:req.access.canMail('read')?await dealEmails(db,deal.id):[]});
+  res.json({...deal,renewals,stage_changes:changes,can_view_mail:req.access.canMail('read'),chat:await dealChat(db,deal.id,req.user.id),stage_since:stageSince,contacts,related_activity:relatedActivity,related_deals:relatedDeals,notes:await db.prepare('SELECT n.*,u.name author FROM notes n LEFT JOIN users u ON u.id=n.user_id WHERE deal_id=? ORDER BY n.id DESC').all(deal.id),communications:[...await sharedTelegram(db,req,deal.id,contacts),...await db.prepare('SELECT c.*,u.name author,tc.name telegram_name FROM deal_communications c LEFT JOIN users u ON u.id=c.user_id LEFT JOIN telegram_messages tm ON tm.communication_id=c.id LEFT JOIN telegram_chats tc ON tc.id=tm.chat_id WHERE c.deal_id=?').all(deal.id)].sort((a,b)=>b.id-a.id),activity:await db.prepare('SELECT a.*,u.name author FROM activity a LEFT JOIN users u ON u.id=a.user_id WHERE deal_id=? ORDER BY a.created_at DESC,a.id DESC LIMIT 500').all(deal.id),tasks,custom_fields:await customFieldsFor('deal',deal.id),attachments:req.access.policy?.files?.read===true?await attachmentsFor('deal',deal.id):[],emails:req.access.canMail('read')?await dealEmails(db,deal.id):[]});
 });
 app.post('/api/deals',auth,requirePermission('deal','create'),async (req,res) => { const stage=int(req.body.stage_id), contact=int(req.body.contact_id), company=int(req.body.company_id), owner=int(req.body.owner_id)||req.user.id, money=amount(req.body.amount??0),reason=lossReason(req.body.loss_reason??''); if (!required(req.body.name,255)||!await idExists('stages',stage)||money===null||reason===null||contact&&!await idExists('contacts',contact)||company&&!await idExists('companies',company)||!await idExists('users',owner)) return fail(res,400,'Проверьте данные сделки'); if(!req.access.stageAllowed(stage))return fail(res,403,'Этап недоступен для этой роли'); const missing=await missingFields(stage);if(missing)return fail(res,400,missing); if(!await canAssignOwner(req,'deal',owner,'create'))return fail(res,403,'Можно назначать только себе'); if(!await linkedEntityAllowed(req,contact,company))return fail(res,403,'Нет доступа к контакту или компании'); const r=await db.transaction(async ()=>{const created=await db.prepare('INSERT INTO deals (name,stage_id,contact_id,company_id,owner_id,amount,source,tags,description,loss_reason) VALUES (?,?,?,?,?,?,?,?,?,?)').run(req.body.name.trim(),stage,contact,company,owner,money,value(req.body.source,255),value(req.body.tags,1000),value(req.body.description,10000),await stageKind(stage)==='lost'?reason:'');if(contact)await db.prepare('INSERT OR IGNORE INTO deal_contacts (deal_id,contact_id) VALUES (?,?)').run(created.lastInsertRowid,contact);await event(created.lastInsertRowid,req.user.id,'Сделка создана');await runStageAutomation(created.lastInsertRowid,stage,owner,req.user.id);await queueDistribution(db,created.lastInsertRowid,'manual');return created})(); res.status(201).json({id:r.lastInsertRowid}); });
 app.patch('/api/deals/:id',auth,requirePermission('deal','edit'),async (req,res)=>{
@@ -1595,6 +1596,7 @@ registerIntegrations(app,db,{auth,admin,audit,event,entityEvent,logEntityChanges
 app.get('/api/sync/status',auth,admin,async(_req,res)=>res.json(await syncStatus(db)));
 app.get('/api/sync/log',auth,admin,async(req,res)=>{const after=Math.max(0,int(req.query.after)||0),limit=Math.min(500,Math.max(1,int(req.query.limit)||100));res.json(await syncLog(db,{after,limit,action:String(req.query.action||'').slice(0,40),entityType:String(req.query.entity_type||'').slice(0,20),amoId:int(req.query.amo_id)||null,direction:String(req.query.direction||'').slice(0,20)}))});
 registerMail(app,db,{auth,admin,audit,requirePermission,secretFile:secretFilePath(uploadDir)});
+await initTelegram(db);const telegram=registerTelegram(app,db,{auth,admin,audit,requirePermission,dealAllowed,dealContactsFor,secretFile:secretFilePath(uploadDir)});
 registerNotifications(app,db,{auth});
 registerReports(app,db,{auth,admin,audit});
 registerTeamChat(app,db,{auth,dealAllowed});
@@ -1638,4 +1640,4 @@ if (process.env.NODE_ENV !== 'test' && syncConfig().mode !== 'off') {
     startAmoSync(db,client,syncConfig(),{log:message=>console.log(message)});
   } catch(error) { console.error(`amoCRM sync не запущен: ${error.message}`); }
 }
-export { app, db, plugins };
+export { app, db, plugins, telegram };

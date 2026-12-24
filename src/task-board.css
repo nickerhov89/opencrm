@@ -19,6 +19,7 @@
 .task-group.drop-ready{outline:1px dashed #79a9d8;outline-offset:-1px}
 .task-group.drop-active{background:#5098de20;outline:2px solid #5098de;outline-offset:-2px}
 .task-notice{position:fixed;z-index:90;bottom:36px;left:50%;transform:translateX(-50%);background:#21405b;color:white;padding:12px 20px;border-radius:6px;box-shadow:0 6px 24px #0002;font-size:13px;max-width:90vw}
+.task-notice button{border:0;background:none;color:#9fc9f5;font-weight:700;margin-left:14px;padding:0;cursor:pointer}
 .task-card-options{position:relative;flex:none}
 .task-card-options summary{display:grid;place-items:center;cursor:pointer;width:30px;height:36px}
 .task-card-options>div{position:absolute;z-index:45;right:0;width:190px;top:100%;padding:14px;background:white;border:1px solid #ccd5df;box-shadow:0 6px 24px #15293621;font-size:13px;color:#34465a}
@@ -26,24 +27,9 @@
 .task-card-options input{width:15px;height:15px;margin:0;accent-color:#4889cf}
 .top-search .task-active-filter{flex:0 1 auto;min-width:36px;max-width:70%;padding:4px 8px;border:0;border-radius:3px;background:#e9f2ff;color:#2968ac;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:12px}
 .tasks-title+.top-search input{min-width:0}
-.task-result-dialog{max-height:90vh;overflow:auto;min-width:0;overflow-wrap:anywhere}
-.task-result-dialog .deadline-link{border:0;padding:0 0 1px;color:#327bc1;border-bottom:1px dashed currentColor;background:none;cursor:pointer}
-.deadline-form fieldset{margin:0;padding:14px;width:100%;min-width:0;border:1px solid #cad8e4;border-radius:5px}
-.deadline-quick,.deadline-inputs,.deadline-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.deadline-quick small{margin-left:auto}
-.deadline-inputs{margin:14px 0}
-.deadline-inputs label{display:flex;align-items:center;gap:6px;font-size:13px}
-.deadline-inputs input[type=checkbox]{width:16px;height:16px;padding:0;margin:0}
-.deadline-actions{justify-content:flex-end}
-.task-result-dialog .deadline-form button{min-height:32px;cursor:pointer}
-.task-result-dialog .deadline-form button[type=button]:not([aria-pressed=true]){background:#dfe9f3;color:#2b5680}
-.deadline-form [role=alert]{color:#c34444}
-:root[data-theme=dark] .task-card-options>div,:root[data-theme=dark] .deadline-inputs input{background:#213343;color:#e0eaf3;border-color:#445563;color-scheme:dark}
-:root[data-theme=dark] .deadline-link{color:#89bff2}
+:root[data-theme=dark] .task-card-options>div{background:#213343;color:#e0eaf3;border-color:#445563;color-scheme:dark}
 @media(max-width:600px){
   .task-card-options>div{position:fixed;top:62px;right:12px}
-  .task-result-dialog .deadline-form button{padding:0 10px}
-  .deadline-inputs input:not([type=checkbox]){flex:1 0 100%}
 }
 
 @media(min-width:1000px){

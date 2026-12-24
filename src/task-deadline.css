@@ -1,0 +1,53 @@
+.deadline-panel{position:relative;display:grid;grid-template-columns:146px 238px minmax(0,1fr);width:min(742px,100%);height:352px;background:#fff;border:1px solid #d9dcdf;border-radius:4px;box-shadow:0 15px 45px #14273555;color:#363b44;font-size:15px}
+.deadline-panel button{border:0;background:none;color:inherit;cursor:pointer;padding:0}
+.deadline-panel button:disabled{cursor:default}
+.deadline-panel>[role=alert]{position:absolute;left:0;right:0;top:100%;margin:6px 0 0;padding:9px 14px;background:#fff;border-radius:3px;color:#c34444;font-size:14px}
+.deadline-panel>.deadline-back{position:absolute;right:0;bottom:-34px;color:#fff;font-size:14px;padding:6px 4px}
+.deadline-templates{border-right:1px solid #dcdee0;overflow:auto}
+.deadline-templates button{display:block;width:100%;height:36px;padding:0 14px;border-bottom:1px solid #e8eaeb;text-align:left;white-space:nowrap}
+.deadline-templates button:not(:disabled):hover{background:#f1f5fb}
+.deadline-calendar{display:flex;flex-direction:column;border-right:1px solid #dcdee0;padding:8px 10px 0;min-width:0}
+.deadline-month{display:flex;align-items:center;justify-content:space-between;height:26px}
+.deadline-month b{font-weight:400;font-size:16px}
+.deadline-month button{display:grid;place-items:center;width:26px;height:26px}
+.deadline-days{display:grid;grid-template-columns:repeat(7,1fr);justify-items:center;align-items:center;margin-top:2px}
+.deadline-days small{font-size:10px;line-height:18px;color:#7b838a}
+.deadline-days button{width:31px;height:31px;margin:-1px 0;border-radius:50%;font-size:14px}
+.deadline-days button.other{color:#8d949a}
+.deadline-days button.past{color:#8d949a;opacity:.45}
+.deadline-days button.today{color:#4c8bf7;font-weight:700}
+.deadline-days button:hover{background:#eef1f4}
+.deadline-days button[aria-pressed=true]{background:#e1e2e4;font-weight:700}
+.deadline-exact{display:flex;align-items:center;gap:6px;margin:auto -10px 0;padding:6px 10px;border-top:1px solid #e8eaeb;font-size:13px}
+.deadline-exact span{color:#7b838a}
+.deadline-exact input{flex:1;min-width:0;height:27px;border:1px solid #d5d8da;border-radius:3px;background:#fff;color:inherit;padding:0 4px;font-size:13px}
+.deadline-exact input::-webkit-calendar-picker-indicator{display:none}
+.deadline-panel .deadline-exact button{height:27px;padding:0 8px;border-radius:3px;background:#4c8bf7;color:#fff;font-weight:700}
+.deadline-day{display:flex;flex-direction:column;min-width:0;min-height:0}
+.deadline-day button{display:grid;grid-template-columns:78px minmax(0,1fr);width:100%;text-align:left}
+.deadline-day button>span:first-child{color:#8d949a;text-align:right;padding-right:10px}
+.deadline-panel .deadline-all-day{flex:none;height:37px;align-items:center;border-bottom:1px solid #dcdee0;padding-right:9px;font-size:14px}
+.deadline-hours{position:relative;flex:1;overflow-y:auto;overflow-x:hidden}
+.deadline-hours button{height:24px;font-size:14px;line-height:20px}
+.deadline-hours .deadline-chips{height:24px;border-top:1px solid #dfe1e3;padding-right:9px}
+.deadline-hours .half .deadline-chips{border-top:1px dotted #dfe1e3}
+.deadline-hours .busy .deadline-chips{background:#f5f6f7}
+.deadline-hours .past{opacity:.6}
+.deadline-day button:not(:disabled):hover .deadline-chips{background:#e5edfd}
+.deadline-day .selected .deadline-chips{background:#e5edfd}
+.deadline-chips{display:flex;min-width:0;align-items:stretch;overflow:hidden}
+.deadline-all-day .deadline-chips{height:26px;line-height:26px}
+.deadline-chips i{flex:1 1 0;min-width:0;padding:0 8px;font-style:normal;font-size:13px;line-height:inherit;color:#6d757c;background:#f1f2f3;border-right:1px solid #dfe1e3;white-space:nowrap;overflow:hidden}
+.deadline-chips i b{color:#363b44}
+.deadline-all-day i{background:#e5edfd}
+.deadline-chips i.more{flex:none}
+@media(max-width:760px){
+  .deadline-panel{grid-template-columns:minmax(0,1fr);height:auto;max-height:calc(100dvh - 90px);overflow:auto}
+  .deadline-templates{display:grid;grid-template-columns:repeat(3,1fr);border:0;overflow:visible}
+  .deadline-templates button{font-size:13px;padding:0 6px;text-align:center;overflow:hidden;text-overflow:ellipsis}
+  .deadline-calendar{border-right:0;padding-bottom:0}
+  .deadline-days{max-width:300px;width:100%;margin-inline:auto}
+  .deadline-exact{margin-top:6px}
+  .deadline-day{border-top:1px solid #dcdee0}
+  .deadline-hours{flex:none;height:216px}
+}
