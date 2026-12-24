@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Telegram and tasks
+
+- Telegram accounts of employees (docs/TELEGRAM.md): sign-in by QR code in «Мой профиль», conversations with CRM contacts in the deal feed, replies from the deal card. Chats with people who are not in CRM are not stored. An administrator enters `api_id` and `api_hash` from my.telegram.org in Settings → Telegram.
+- Tasks as in amoCRM: a card dropped on another column moves at once (the notice offers «Отменить»); the deadline is chosen on one screen with templates, a month and the day grid; the quick task window can create the next task; the task list uses amoCRM font sizes.
+
 ## Unreleased — amoCRM sync, stage 2
 
 - A failing amoCRM proxy (`AMO_PROXY_URL`) no longer takes OpenCRM down: refused, reset, silent or garbled connections become an ordinary error of the sync cycle. Reaching the proxy is limited to 15 s instead of 60 s per attempt.

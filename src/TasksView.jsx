@@ -1,13 +1,12 @@
 import {accountCalendarDate,parseTimestamp} from './date-time.js';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, Trash2 } from 'lucide-react';
-import './task-result.css';
+import { Check } from 'lucide-react';
 import './task-board.css';
 import {taskBoardSchedule,taskSchedule} from './task-time.js';
 
-import TaskDeadline from './TaskDeadline.jsx';
-import {dropDate,movedSchedule,taskDay} from './task-move.js';
-import {accountDateTimeInput} from './date-time.js';
+import {dropDate,dropSchedule,taskDay} from './task-move.js';
+import TaskResultDialog from './TaskResultDialog.jsx';
+import TaskTypeIcon from './TaskTypeIcon.jsx';
 import TaskList from './TaskList.jsx';
 import TaskCalendar from './TaskCalendar.jsx';
 
@@ -42,7 +41,7 @@ function TaskCard({task,onDeal,onEntity,onInspect,drag,fields}) {
     <div className="task-card-first">{fields.client!==false&&<span className="task-person">{contact||company||task.deal_name||'Без контакта'}{contact&&company&&<span className="task-company">, {company}</span>}</span>}{fields.stage!==false&&task.stage_name&&<span className="task-stage" style={{background:task.stage_color||'#dce7fb'}}>{task.stage_name}</span>}</div>
     {fields.deal!==false&&(task.deal_name||task.company_name||task.contact_name)&&<button className="task-deal" onClick={e=>{e.stopPropagation();if(task.deal_id)onDeal(task.deal_id);else if(task.company_id)onEntity('company',task.company_id);else if(task.contact_id)onEntity('contact',task.contact_id)}}>{task.deal_name||task.company_name||task.contact_name}</button>}
     <div className={'task-due '+(group==='overdue'?'late':group==='today'?'due-today':'')}> {fields.date!==false&&taskBoardSchedule(task)}{fields.owner!==false&&fields.date!==false?', ':''}{fields.owner!==false&&<span>{task.creator_name&&task.created_by!==task.owner_id?'от '+task.creator_name+' ':''}{task.owner_name?'для '+task.owner_name:'Без ответственного'}</span>}</div>
-    <div className="task-description">{fields.type!==false&&<span className="task-type">◔ <b>{task.task_type||'Связаться'}:</b></span>} {task.title}</div>
+    <div className="task-description">{fields.type!==false&&<span className="task-type"><TaskTypeIcon type={task.task_type} size={12}/> <b>{task.task_type||'Связаться'}:</b></span>} {task.title}</div>
     <button className="task-done" title={task.completed_at?'Посмотреть результат':'Завершить задачу'} onClick={e=>{e.stopPropagation();onInspect(task)}}><Check size={14}/></button>
   </article>;
 }
@@ -59,73 +58,44 @@ function Group({title,items,accent,initialLimit=10,onDeal,onEntity,onInspect,dra
     onDrop={e=>{if(allowed){e.preventDefault();drag.drop(period)}}}><div className="task-group-head" style={{borderBottomColor:accent}}><h3>{title}</h3><span>{items.length} {taskNoun(items.length)}</span></div><div className="task-group-cards">{items.slice(0,limit).map(task=><TaskCard key={task.id} task={task} drag={drag} fields={fields} onDeal={onDeal} onEntity={onEntity} onInspect={onInspect}/>)}</div>{items.length>limit&&<button className="task-group-more" onClick={()=>setLimit(current=>current+initialLimit)}>Показать еще</button>}</section>;
 }
 
-export function TaskResultDialog({task,onClose,onEdit,onDeal,onEntity,onComplete,onReopen,onDelete,canDelete,onMove,initialDate,moving=false,canEdit=true}){
-  const [editingDate,setEditingDate]=useState(!!initialDate);
-  const [result,setResult]=useState('');
-  const [busy,setBusy]=useState(false);
-  useEffect(()=>{
-    function escape(event){
-      if(event.key!=='Escape'||busy||moving)return;
-      if(editingDate&&!initialDate)setEditingDate(false);
-      else onClose();
-    }
-    window.addEventListener('keydown',escape);
-    return ()=>window.removeEventListener('keydown',escape);
-  },[busy,moving,editingDate,initialDate,onClose]);
-  const submit=async event=>{event.preventDefault();if(!canEdit||busy||!result.trim())return;setBusy(true);try{const saved=await onComplete(task,result.trim());if(saved)onClose()}finally{setBusy(false)}};
-  const reopen=async()=>{setBusy(true);try{const saved=await onReopen(task);if(saved)onClose()}finally{setBusy(false)}};
-  const remove=async()=>{setBusy(true);try{const saved=await onDelete(task);if(saved)onClose()}finally{setBusy(false)}};
-  return <div className="task-result-backdrop" onMouseDown={event=>{if(!moving&&event.target===event.currentTarget)onClose()}}><section className="task-result-dialog" role="dialog" aria-modal="true" aria-label={task.completed_at?'Результат задачи':'Завершить задачу'}><div className="task-result-top"><button className="task-result-link" onClick={()=>{onClose();if(task.deal_id)onDeal(task.deal_id);else if(task.company_id)onEntity('company',task.company_id);else if(task.contact_id)onEntity('contact',task.contact_id)}} disabled={!task.deal_id&&!task.company_id&&!task.contact_id}>{task.deal_name||task.company_name||task.contact_name||'Задача без связи'}</button><span>{task.deal_contact_name||task.contact_name||task.company_name||''}</span></div><p className="task-result-summary">{onMove&&canEdit&&!task.completed_at?<button type="button" className="deadline-link" disabled={busy||moving} onClick={()=>setEditingDate(!editingDate)}>{taskSchedule(task)}</button>:<time>{taskSchedule(task)}</time>} для {task.owner_name||'ответственного'} <b>{task.task_type||'Связаться'} — {task.title}</b></p>{task.description&&<p className="task-description">{task.description}</p>}{editingDate?<TaskDeadline task={task} initialDate={initialDate} busy={moving}
-    onCancel={()=>initialDate?onClose():setEditingDate(false)}
-    onSave={async schedule=>{await onMove(task,schedule);setEditingDate(false)}}/>:
-    task.completed_at?<div className="task-result-completed"><strong>Результат</strong><p>{task.completion_result||'Результат не указан'}</p><button disabled={!canEdit||busy} onClick={reopen}>Вернуть в работу</button></div>:<form onSubmit={submit}><input autoFocus value={result} onChange={event=>setResult(event.target.value)} maxLength={5000} placeholder="Добавить результат" aria-label="Результат задачи"/><button disabled={!canEdit||busy||!result.trim()}>{busy?'Сохраняем…':'Выполнить'}</button></form>}{!editingDate&&<div className="task-result-foot">{canDelete&&<button className="task-result-delete" onClick={remove} disabled={busy}><Trash2 size={13}/> Удалить задачу</button>}<button disabled={!canEdit} onClick={()=>{onClose();onEdit(task)}}>Изменить задачу</button><button onClick={onClose}>Закрыть</button></div>}</section></div>;
-}
-
-export default function TasksView({tasks:filtered,search,state,setState,filter,currentUserId,mode,onModeChange,onDeal,onEntity,onEdit,onComplete,onReopen,onDelete,onBulk,users,canDelete,canEdit,onReschedule,fields,clock}) {
+export default function TasksView({tasks:filtered,allTasks,search,state,setState,filter,currentUserId,mode,onModeChange,onDeal,onEntity,onEdit,onComplete,onReopen,onDelete,onBulk,users,canDelete,canEdit,canCreate,onReschedule,fields,clock}) {
   const [selected,setSelected]=useState(null);
   const [dragged,setDragged]=useState(null);
   const [target,setTarget]=useState(null);
-  const [initialDate,setInitialDate]=useState('');
   const [moving,setMoving]=useState(false);
-  const [notice,setNotice]=useState('');
+  const [notice,setNotice]=useState(null);
   useEffect(()=>{
     if(!notice)return;
-    const timer=setTimeout(()=>setNotice(''),5000);
+    const timer=setTimeout(()=>setNotice(null),notice.undo?8000:5000);
     return ()=>clearTimeout(timer);
   },[notice]);
   const groups=useMemo(()=>Object.groupBy(filtered,classify),[filtered,clock]);
   // В выходные остаток недели уже занят колонками «Сегодня» и «Завтра».
   const showWeek=!!groups.week?.length||![0,6].includes(accountCalendarDate(new Date(clock)).getDay());
-  async function move(task,schedule){
+  // В конце месяца в колонке «на месяц» не остаётся ни одного дня.
+  const showMonth=!!groups.month?.length||!!dropDate('month',new Date(clock));
+  // Задача переносится сразу; прежний срок можно вернуть из уведомления.
+  async function move(task,schedule,undoing=false){
     if(moving)return;
     setMoving(true);
     try{
       const visible=await onReschedule(task,schedule);
       const updated={...task,...schedule};
-      if(selected&&!initialDate)setSelected(updated);
-      if(initialDate){setInitialDate('');setSelected(null)}
-      setNotice('Новый срок — '+taskSchedule(updated)+(visible?'':'. Задача за пределами фильтра'));
+      setSelected(current=>current?.id===task.id?updated:current);
+      const undo=!undoing&&task.due_at?{task:updated,schedule:{due_at:task.due_at,all_day:!!task.all_day,duration_minutes:Number(task.duration_minutes||0)}}:null;
+      setNotice({text:(undoing?'Срок возвращён — ':'Новый срок — ')+taskSchedule(updated)+(visible?'':'. Задача за пределами фильтра'),undo});
     }finally{setMoving(false)}
   }
+  const tryMove=(...args)=>move(...args).catch(error=>setNotice({text:error.message}));
   const drag={
     enabled:canEdit&&!moving,task:dragged,start:setDragged,target,hover:setTarget,
     end(){setDragged(null);setTarget(null)},
     async drop(period){
       const task=dragged;
       drag.end();
-      const date=dropDate(period);
-      if(!task||!date||moving)return;
-      if(['today','tomorrow'].includes(period)&&task.due_at){
-        try{
-          const schedule=movedSchedule(task,date,accountDateTimeInput(task.due_at).slice(11),task.all_day);
-          if(new Date(schedule.due_at)>new Date()){
-            await move(task,schedule);
-            return;
-          }
-        }catch(e){setNotice(e.message);return}
-      }
-      setInitialDate(date);
-      setSelected(task);
+      if(!task||moving)return;
+      const schedule=dropSchedule(task,period);
+      if(schedule)await tryMove(task,schedule);
     }
   };
   const props={onDeal,onEntity,onInspect:setSelected,drag,fields};
@@ -135,7 +105,7 @@ export default function TasksView({tasks:filtered,search,state,setState,filter,c
   let content;
   if(['day','week','month'].includes(mode)) content=<TaskCalendar key={focusDate} focusDate={focusDate} tasks={filtered} mode={mode} onModeChange={onModeChange} onInspect={setSelected}/>;
   else if(mode==='list') content=<TaskList tasks={filtered} state={state} setState={setState} search={search} filter={filter} users={users} currentUserId={currentUserId} onInspect={setSelected} onDeal={onDeal} onEntity={onEntity} onBulk={onBulk} canDelete={canDelete} canEdit={canEdit}/>;
-  else content=<div className="tasks-board"><div className="task-lane"><Group title="ПРОСРОЧЕННЫЕ ЗАДАЧИ" period="overdue" items={groups.overdue||[]} accent="#e78b8d" {...props}/></div><div className="task-lane"><Group title="ЗАДАЧИ НА СЕГОДНЯ" period="today" items={groups.today||[]} accent="#a0d1ba" {...props}/></div><div className="task-lane"><Group title="ЗАДАЧИ НА ЗАВТРА" period="tomorrow" items={groups.tomorrow||[]} accent="#c7c8cb" {...props}/></div><div className="task-lane task-lane-upcoming">{showWeek&&<Group title="ЗАДАЧИ НА ЭТУ НЕДЕЛЮ" period="week" items={groups.week||[]} initialLimit={3} accent="#c7c8cb" {...props}/>}<Group title="ЗАДАЧИ НА СЛЕДУЮЩУЮ НЕДЕЛЮ" period="nextweek" items={groups.nextweek||[]} initialLimit={3} accent="#c7c8cb" {...props}/><Group title="ЗАДАЧИ НА МЕСЯЦ" period="month" items={groups.month||[]} initialLimit={3} accent="#c7c8cb" {...props}/><Group title="ЗАДАЧИ НА БУДУЩЕЕ" period="future" items={groups.future||[]} initialLimit={3} accent="#c7c8cb" {...props}/></div></div>;
-  return <>{content}{notice&&<div className="task-notice" role="status">{notice}</div>}
-    {selected&&<TaskResultDialog task={selected} onMove={move} initialDate={initialDate} moving={moving} canEdit={canEdit} onClose={()=>{setSelected(null);setInitialDate('')}} onEdit={onEdit} onDeal={onDeal} onEntity={onEntity} onComplete={onComplete} onReopen={onReopen} onDelete={onDelete} canDelete={canDelete}/>}</>;
+  else content=<div className="tasks-board"><div className="task-lane"><Group title="ПРОСРОЧЕННЫЕ ЗАДАЧИ" period="overdue" items={groups.overdue||[]} accent="#e78b8d" {...props}/></div><div className="task-lane"><Group title="ЗАДАЧИ НА СЕГОДНЯ" period="today" items={groups.today||[]} accent="#a0d1ba" {...props}/></div><div className="task-lane"><Group title="ЗАДАЧИ НА ЗАВТРА" period="tomorrow" items={groups.tomorrow||[]} accent="#c7c8cb" {...props}/></div><div className="task-lane task-lane-upcoming">{showWeek&&<Group title="ЗАДАЧИ НА ЭТУ НЕДЕЛЮ" period="week" items={groups.week||[]} initialLimit={3} accent="#c7c8cb" {...props}/>}<Group title="ЗАДАЧИ НА СЛЕДУЮЩУЮ НЕДЕЛЮ" period="nextweek" items={groups.nextweek||[]} initialLimit={3} accent="#c7c8cb" {...props}/>{showMonth&&<Group title="ЗАДАЧИ НА МЕСЯЦ" period="month" items={groups.month||[]} initialLimit={3} accent="#c7c8cb" {...props}/>}<Group title="ЗАДАЧИ НА БУДУЩЕЕ" period="future" items={groups.future||[]} initialLimit={3} accent="#c7c8cb" {...props}/></div></div>;
+  return <>{content}{notice&&<div className="task-notice" role="status">{notice.text}{notice.undo&&<button disabled={moving} onClick={()=>tryMove(notice.undo.task,notice.undo.schedule,true)}>Отменить</button>}</div>}
+    {selected&&<TaskResultDialog task={selected} tasks={allTasks} onMove={move} moving={moving} canEdit={canEdit} canCreate={canCreate} onClose={()=>setSelected(null)} onEdit={onEdit} onDeal={onDeal} onEntity={onEntity} onComplete={onComplete} onReopen={onReopen} onDelete={onDelete} canDelete={canDelete}/>}</>;
 }

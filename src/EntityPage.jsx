@@ -6,7 +6,7 @@ import Attachments from './Attachments.jsx';
 import InlineField from './InlineField.jsx';
 import DetailResizer, {useDetailSplit} from './DetailResizer.jsx';
 import EntityHistory from './EntityHistory.jsx';
-import {TaskResultDialog} from './TasksView.jsx';
+import TaskResultDialog from './TaskResultDialog.jsx';
 import {isUpcomingTask,taskBoardSchedule} from './task-time.js';
 import './entity-page.css';
 import './deal-timeline.css';
@@ -14,7 +14,7 @@ import './deal-timeline.css';
 const formatDate=accountDate;
 const money=value=>new Intl.NumberFormat('ru-RU').format(Number(value)||0)+' ₽';
 
-export default function EntityPage({entity,kind,companies,users,onBack,onEdit,onUpdate,onDelete,onDeal,onRelated,onSaveField,onUploaded,onError,onAddNote,onTask,onTaskEdit,onTaskComplete,onTaskReopen,onTaskDelete,canDeleteTask}) {
+export default function EntityPage({entity,kind,companies,users,onBack,onEdit,onUpdate,onDelete,onDeal,onRelated,onSaveField,onUploaded,onError,onAddNote,onTask,onTaskEdit,onTaskComplete,onTaskReopen,onTaskDelete,onTaskReschedule,allTasks,canEditTask,canCreateTask,canDeleteTask}) {
   const [note,setNote]=useState('');
   const [tab,setTab]=useState('Основное');
   const [confirmDelete,setConfirmDelete]=useState(false);
@@ -26,6 +26,11 @@ export default function EntityPage({entity,kind,companies,users,onBack,onEdit,on
   const [historyType,setHistoryType]=useState('all');
   const [historyFilterOpen,setHistoryFilterOpen]=useState(false);
   const split=useDetailSplit();
+  const [movingTask,setMovingTask]=useState(false);
+  const moveTask=async(task,schedule)=>{
+    setMovingTask(true);
+    try{await onTaskReschedule(task,schedule);setSelectedTask(current=>current&&{...current,...schedule})}finally{setMovingTask(false)}
+  };
   useEffect(()=>{setName(entity.name);setTitleEdit(false)},[entity.id,entity.name]);
   useEffect(()=>setTab('Основное'),[entity.id]);
   useEffect(()=>{setHistoryQuery('');setHistoryType('all');setHistoryFilterOpen(false)},[entity.id,kind]);
@@ -43,7 +48,7 @@ export default function EntityPage({entity,kind,companies,users,onBack,onEdit,on
     </div>
     <DetailResizer split={split}/>
     <div className="detail-timeline"><div className="timeline-head"><div className="deal-timeline-search"><Search size={17}/><input aria-label="Поиск по истории" placeholder="Поиск и фильтр" value={historyQuery} onChange={event=>setHistoryQuery(event.target.value)}/>{historyQuery&&<button aria-label="Очистить поиск" onClick={()=>setHistoryQuery('')}><X size={14}/></button>}<button className={historyType!=='all'?'selected':''} aria-label="Фильтр истории" aria-expanded={historyFilterOpen} onClick={()=>setHistoryFilterOpen(value=>!value)}>Фильтр</button>{historyFilterOpen&&<div className="deal-timeline-filter">{[['all','Все события'],['note','Примечания'],['task','Задачи'],['event','Изменения'],['email','Письма'],['communication','Звонки и сообщения']].map(([value,label])=><button key={value} className={historyType===value?'selected':''} onClick={()=>{setHistoryType(value);setHistoryFilterOpen(false)}}>{label}</button>)}</div>}</div><button className="entity-add-task" onClick={onTask}><Plus size={14}/> Задача</button></div><div className="timeline-scroll"><EntityHistory entity={entity} kind={kind} onTask={setSelectedTask} onDeal={onDeal} query={historyQuery} type={historyType}/></div>{!historyFiltered&&upcomingTasks.length>0&&<div className="deal-upcoming-tasks" aria-label="Предстоящие задачи">{upcomingTasks.map(task=><button key={task.id} onClick={()=>setSelectedTask(task)}><span className="deal-upcoming-circle">◯</span><span>{taskBoardSchedule(task)} для {task.owner_name||"ответственного"}</span>{task.deal_name&&<em className="entity-upcoming-deal">{task.deal_name}</em>}<strong>{task.task_type||"Связаться"}</strong><span>— {task.title}</span></button>)}</div>}<form className="note-compose" onSubmit={async event=>{event.preventDefault();if(!note.trim())return;const saved=await onAddNote(note);if(saved)setNote('')}}><textarea placeholder="Добавить заметку…" value={note} onChange={event=>setNote(event.target.value)}/><button className="blue-btn" disabled={!note.trim()}><Plus size={14}/> Добавить</button></form></div>
-    {selectedTask&&<TaskResultDialog task={{...selectedTask,contact_name:kind==='contact'?entity.name:selectedTask.contact_name,company_name:kind==='company'?entity.name:entity.company_name}} onClose={()=>setSelectedTask(null)} onEdit={onTaskEdit} onDeal={onDeal} onEntity={onRelated} onComplete={onTaskComplete} onReopen={onTaskReopen} onDelete={onTaskDelete} canDelete={canDeleteTask}/>}
+    {selectedTask&&<TaskResultDialog task={{...selectedTask,contact_name:kind==='contact'?entity.name:selectedTask.contact_name,company_name:kind==='company'?entity.name:entity.company_name}} onClose={()=>setSelectedTask(null)} onEdit={onTaskEdit} onDeal={onDeal} onEntity={onRelated} onComplete={onTaskComplete} onReopen={onTaskReopen} onDelete={onTaskDelete} canDelete={canDeleteTask} canEdit={canEditTask} canCreate={canCreateTask} tasks={allTasks} moving={movingTask} onMove={moveTask}/>}
     {confirmDelete&&<div className="entity-field-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)setConfirmDelete(false)}}><section className="entity-field-dialog" role="alertdialog" aria-modal="true" aria-label={'Удалить '+title.toLowerCase()}><h2>Удалить {title.toLowerCase()}?</h2><p>«{entity.name}» исчезнет из рабочих списков. Запись и её историю можно вернуть через корзину в настройках.</p><footer><button disabled={deleting} onClick={()=>setConfirmDelete(false)}>Отмена</button><button className="blue-btn" disabled={deleting} onClick={async()=>{setDeleting(true);try{await onDelete()}catch(error){onError(error);setDeleting(false)}}}>{deleting?'Удаляем…':'Переместить в корзину'}</button></footer></section></div>}
   </div>;
 }

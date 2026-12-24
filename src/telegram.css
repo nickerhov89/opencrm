@@ -1,0 +1,35 @@
+.telegram-login{display:flex;gap:22px;align-items:flex-start;flex-wrap:wrap;font-size:14px;line-height:21px}
+.telegram-login img,.telegram-login .telegram-qr-wait{width:220px;height:220px;border-radius:6px;background:#fff;flex:none}
+.telegram-qr-wait{display:grid;place-items:center;color:#7f8b94;border:1px solid #dfe3e6}
+.telegram-login ol{margin:0 0 14px;padding-left:20px}
+.telegram-login>div{flex:1;min-width:230px}
+.telegram-login form{display:flex;gap:9px;flex-wrap:wrap}
+.telegram-login input{height:36px;border:1px solid #cbd2d7;border-radius:3px;background:#fff;color:inherit;padding:0 10px;min-width:210px;font-size:14px}
+.telegram-body{padding:16px 20px 20px;font-size:14px}
+.telegram-body p{margin:0 0 12px;color:#5e6a73;line-height:20px}
+.telegram-body [role=alert]{color:#c34444}
+.telegram-account{display:flex;align-items:center;gap:14px;padding:11px 0;border-bottom:1px solid #eceff1}
+.telegram-account>span{flex:1;min-width:0;overflow-wrap:anywhere}
+.telegram-account small{display:block;color:#7f8b94;font-size:13px;margin-top:2px}
+.telegram-account small.bad{color:#c34444}
+.telegram-body .telegram-link{border:0;background:none;color:#3978b1;padding:0;cursor:pointer;font-size:14px}
+.telegram-settings label{display:flex;flex-direction:column;gap:5px;margin-bottom:13px;max-width:460px;color:#5e6a73}
+.telegram-settings input{height:36px;border:1px solid #cbd2d7;border-radius:3px;background:#fff;color:#303a43;padding:0 10px;font-size:14px}
+.telegram-account+.blue-btn,.telegram-body>.blue-btn{margin-top:14px}
+.deal-telegram{display:flex;align-items:center;gap:9px;flex-wrap:wrap;font-size:13px;color:#6b7781}
+.deal-telegram select{height:32px;max-width:100%;flex:0 1 380px;min-width:0;border:1px solid #d5dadd;border-radius:3px;background:#fff;color:#35424e;padding:0 7px;font-size:13px}
+.deal-telegram button{border:0;background:none;color:#3978b1;padding:0;cursor:pointer;font-size:13px}
+.deal-telegram-link{border:1px solid #d5dadd;border-radius:3px;background:#fff;font-size:14px}
+.deal-telegram-link input{width:100%;height:36px;border:0;border-bottom:1px solid #e3e6e8;background:none;color:inherit;padding:0 10px;font-size:14px}
+.deal-telegram-link>div{max-height:190px;overflow:auto}
+.deal-telegram-link button{display:flex;justify-content:space-between;gap:10px;width:100%;border:0;background:none;color:inherit;text-align:left;padding:8px 10px;cursor:pointer;font-size:14px}
+.deal-telegram-link button:hover{background:#f1f5fb}
+.deal-telegram-link small,.deal-telegram-link p{color:#7f8b94;font-size:13px}
+.deal-telegram-link p{margin:0;padding:9px 10px}
+/* Лента скрывает подпись и иконку у простых событий; у переписки они нужны, как у писем. */
+.deal-detail .timeline-item.deal-tg:not(.note-card):not(.task-card){background:none;border:0;box-shadow:none;padding:4px 12px;margin-bottom:4px;color:#303a43}
+.deal-detail .timeline-item.deal-tg:not(.note-card):not(.task-card)>div{flex:1;min-width:0}
+.deal-detail .timeline-item.deal-tg:not(.note-card):not(.task-card) small{display:block;font-size:12px;color:#7f8b94}
+.deal-tg-bubble{display:inline-block;max-width:min(640px,88%);margin-top:3px;padding:8px 12px;border:1px solid #dfe4e8;border-radius:3px 10px 10px 10px;background:#fff;color:#303a43;font-size:14px;line-height:20px;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere}
+.deal-tg.outgoing>div{text-align:right}
+.deal-tg.outgoing .deal-tg-bubble{border-color:#c9def2;border-radius:10px 3px 10px 10px;background:#e4f0fc}
