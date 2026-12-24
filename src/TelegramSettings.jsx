@@ -13,8 +13,8 @@ export default function TelegramSettings({api,onError}){
   return <div className="settings-body"><div className="settings-section-heading"><div><h2>Telegram</h2><p>Менеджеры подключают свои аккаунты в «Мой профиль» и переписываются с клиентами из карточки сделки.</p></div></div>
     <section className="settings-card"><div className="settings-card-title"><h2>Приложение Telegram</h2><p>api_id и api_hash выдаёт сам Telegram, бесплатно и один раз на всю компанию: my.telegram.org → API development tools.</p></div>
       <form className="telegram-body telegram-settings" onSubmit={save}>
-        <label>api_id<input required inputMode="numeric" value={form.api_id} onChange={event=>set('api_id',event.target.value)}/></label>
-        <label>api_hash<input required={!data.has_hash} autoComplete="off" type="password" value={form.api_hash} placeholder={data.has_hash?'Сохранён. Заполните, чтобы заменить':''} onChange={event=>set('api_hash',event.target.value)}/></label>
+        <label>api_id<input required inputMode="numeric" name="telegram-api-id" autoComplete="off" value={form.api_id} onChange={event=>set('api_id',event.target.value)}/></label>
+        <label>api_hash<input required={!data.has_hash} name="telegram-api-hash" autoComplete="new-password" type="password" value={form.api_hash} placeholder={data.has_hash?'Сохранён. Заполните, чтобы заменить':''} onChange={event=>set('api_hash',event.target.value)}/></label>
         {changeProxy?<label>Прокси, если Telegram недоступен с сервера<input autoComplete="off" value={form.proxy} placeholder="socks5://логин:пароль@сервер:порт" onChange={event=>set('proxy',event.target.value)}/></label>:<p>Прокси указан. <button type="button" className="telegram-link" onClick={()=>setChangeProxy(true)}>Изменить или убрать</button></p>}
         <button className="blue-btn" disabled={busy}>{busy?'СОХРАНЯЕМ…':'СОХРАНИТЬ'}</button> {saved&&<span role="status">Сохранено</span>}
       </form></section>
