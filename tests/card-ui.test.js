@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,mkdirSync,rmSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,readFileSync,rmSync} from 'node:fs';
 import {resolve,join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
@@ -20,6 +20,7 @@ test('card UI: latest history, fixed pinned note, contact actions, company creat
   const {DealPage,DealComposer,ContactDetails,DealCompany}=await import(pathToFileURL(join(folder,'ui.mjs')));
   const {createRoot}=await import('react-dom/client');
   const container=dom.document.createElement('div');dom.document.body.append(container);root=createRoot(container);
+  const contactStyles=dom.document.createElement('style');contactStyles.textContent=['src/deal-contacts.css','src/contact-details.css','src/deal-card-refresh.css'].map(path=>readFileSync(path,'utf8')).join('\n');dom.document.head.append(contactStyles);
   Object.defineProperty(dom.HTMLElement.prototype,'scrollHeight',{configurable:true,get(){return this.classList.contains('timeline-scroll')?1800:0}});
   Object.defineProperty(dom.HTMLElement.prototype,'clientHeight',{configurable:true,get(){return this.classList.contains('timeline-scroll')?400:0}});
   const render=async(Component,props)=>act(async()=>{root.render(React.createElement(Component,props))});
@@ -31,6 +32,9 @@ test('card UI: latest history, fixed pinned note, contact actions, company creat
   const createdFields=[],savedFields=[];
   const props={deal,me:{id:1,role:'admin'},stages:[],pipelines:[],contacts:[],companies:[],users:[],note:'',setNote:()=>{},api:async(path,options)=>{if(path==='/custom-fields'){const field={id:19,...options.body};createdFields.push(field);return field}return {configured:false,accounts:[],others:[]}},onSaveField:async(field,value)=>{savedFields.push({id:field.id,value});return true},mail:{},onError:error=>errors.push(error),onUploaded:async()=>{}};
   await render(DealPage,props);
+  assert.equal(dom.getComputedStyle(container.querySelector('.contact-details')).display,'block','contact wrapper must not become a two-column field row');
+  assert.equal(dom.getComputedStyle(container.querySelector('.contact-channel')).display,'grid','each phone/email gets its own label and value row');
+  assert.equal(dom.getComputedStyle(container.querySelector('.contact-add-channels')).display,'flex','add-channel buttons stay together in their own row');
   const scroll=container.querySelector('.timeline-scroll'),pin=container.querySelector('.deal-pinned-notes');
   assert.ok(pin);assert.equal(scroll.contains(pin),false);assert.equal(scroll.scrollTop,1800,'card opens at the latest event');
   assert.equal(container.querySelector('.detail-layout').style.getPropertyValue('--detail-left-width'),'480px');

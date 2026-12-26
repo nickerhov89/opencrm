@@ -45,7 +45,7 @@
 .deal-detail .timeline-scroll{padding:16px 20px;gap:14px;overflow-anchor:none}
 .deal-detail .deal-pinned-notes{flex:0 0 auto;margin:0;padding:10px 14px 4px;max-height:25vh;overflow:auto;box-shadow:0 4px 7px #0000000a}
 .deal-detail .deal-pinned-notes h3{display:none}
-.deal-detail .deal-pinned-notes .deal-note{background:#fff;border-color:#e4bc76;border-radius:2px;padding:12px 16px;box-shadow:0 2px 7px #00000012}
+.deal-detail .deal-pinned-notes .deal-note.is-pinned{background:#fff;border-color:#e4bc76;border-radius:2px;padding:12px 16px;box-shadow:0 2px 7px #00000012}
 .deal-detail .deal-pinned-notes .deal-note p{font-size:14px;line-height:1.4}
 .deal-detail .timeline-item small{font-size:12px;color:#91989e}
 .deal-detail .timeline-item.note-card{padding:12px 16px;box-shadow:none;border-color:#c8c8c8}
@@ -76,4 +76,6 @@
 .deal-detail .email-editor-toolbar input{max-width:250px;border:1px solid #e4e4e4;font-size:13px}
 @media(max-width:1100px){.deal-detail :is(.deal-inline-row,.field-row),.deal-detail .deal-contact-details>div:not(.contact-details):not(.custom-fields),.deal-detail .deal-company-details>div{grid-template-columns:105px minmax(0,1fr)}.deal-detail .detail-tabs{gap:8px}.deal-detail .detail-tabs button{font-size:12px}}
 @media(max-width:760px){.deal-detail .detail-hero{padding-inline:18px}.deal-detail .detail-fields{padding-inline:18px}.deal-detail .detail-tabs{margin-inline:-18px;padding-inline:18px;flex-wrap:wrap}.deal-detail .deal-contacts,.deal-detail .deal-company{margin-inline:-18px;padding-inline:18px}.deal-detail .deal-pinned-notes{position:sticky;top:0;z-index:3;background:#f5f5f5;max-height:30vh}.deal-detail .note-compose.deal-compose{max-height:65vh}}
-:root[data-theme=dark] .deal-detail .detail-timeline{background:#1c2a35}:root[data-theme=dark] .deal-detail :is(.deal-inline-text,.custom-field-value){color:#dce4eb}:root[data-theme=dark] .deal-detail .deal-pinned-notes .deal-note{background:#3b382b;color:#f2e7c7}:root[data-theme=dark] .deal-detail .email-editor-toolbar{background:transparent}
+:root[data-theme=dark] .deal-detail .detail-timeline{background:#1c2a35}:root[data-theme=dark] .deal-detail :is(.deal-inline-text,.custom-field-value){color:#dce4eb}:root[data-theme=dark] .deal-detail .deal-pinned-notes .deal-note.is-pinned{background:#3b382b;color:#f2e7c7}:root[data-theme=dark] .deal-detail .email-editor-toolbar{background:transparent}
+
+:root[data-theme=dark] .deal-detail :is(.deal-contact,.deal-company-card){border:0}
