@@ -23,8 +23,11 @@
     "@electric-sql/pglite": "0.5.16",
     "@fontsource/pt-sans": "^5.3.1",
     "@fontsource/pt-sans-caption": "^5.3.1",
+    "@tiptap/extension-highlight": "3.35.2",
     "@tiptap/extension-image": "3.35.2",
     "@tiptap/extension-table": "3.35.2",
+    "@tiptap/extension-text-align": "3.35.2",
+    "@tiptap/extension-text-style": "3.35.2",
     "@tiptap/pm": "3.35.2",
     "@tiptap/react": "3.35.2",
     "@tiptap/starter-kit": "3.35.2",
@@ -44,6 +47,7 @@
   },
   "devDependencies": {
     "concurrently": "^9.2.1",
+    "happy-dom": "^21.0.4",
     "vite": "^7.3.8"
   }
 }

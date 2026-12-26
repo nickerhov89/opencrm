@@ -1,0 +1,79 @@
+/* Match the card proportions and typography in the supplied amoCRM reference. */
+.deal-detail .detail-hero{background:#203d49;padding:20px 30px 0}
+.deal-detail .detail-heading{align-items:flex-start}
+.deal-detail .detail-heading h1{font-size:20px;line-height:1.4;font-weight:700;white-space:normal;overflow:visible;overflow-wrap:anywhere}
+.deal-detail .detail-heading>button{margin-top:4px}
+.deal-detail .detail-id{font-size:14px;margin:18px 0 16px;color:#8299a3}
+.deal-detail .detail-id span{font-size:14px;color:#d7e1e6;font-weight:400}
+.deal-detail .deal-stage-picker{padding-bottom:12px;gap:3px}
+.deal-detail .deal-stage-picker>button{font-size:14px;line-height:1.3}
+.deal-detail .deal-stage-picker>.deal-pipeline-button{font-size:14px;color:#8299a3}
+.deal-detail .deal-stage-line{height:4px;border-radius:3px}
+.deal-detail .detail-tabs{margin:0 -30px;padding:0 30px;gap:10px}
+.deal-detail .detail-tabs button{font-size:14px;padding:10px 0 9px;white-space:nowrap;letter-spacing:-.35px}
+.deal-detail .detail-fields{padding:16px 30px 28px}
+.deal-detail :is(.deal-inline-row,.field-row){grid-template-columns:145px minmax(0,1fr);gap:12px;min-height:32px;font-size:14px}
+.deal-detail :is(.deal-inline-text,.custom-field-value){font-size:14px;color:#363b44}
+.deal-detail .deal-inline-label,.deal-detail .field-row>span{color:#939ba1}
+.deal-detail .deal-inline-text:empty::before{content:'···';color:#b7bdc1}
+.deal-detail .custom-field-value{white-space:normal;overflow-wrap:anywhere}
+.deal-detail .deal-contacts{margin:20px -30px 0;padding:16px 30px 8px}
+.deal-detail .deal-contacts-head h2{font-size:14px;color:#8b949c;font-weight:400}
+.deal-detail .deal-contacts-head button{font-size:14px}
+.deal-detail .deal-contact{border:0;border-radius:0;margin:0 0 16px}
+.deal-detail .deal-contact-top{padding:8px 0;min-height:48px}
+.deal-detail .deal-contact-open b{font-size:15px;color:#363b44;font-weight:700}
+.deal-detail .deal-contact-open small{font-size:12px}
+.deal-detail .deal-contact-details{padding:8px 0 0;background:transparent;border-top:0;display:block}
+.deal-detail .deal-contact-details>div:not(.contact-details):not(.custom-fields){display:grid;grid-template-columns:145px minmax(0,1fr);gap:12px;font-size:14px;min-height:32px}
+.deal-detail .deal-contact-details .contact-details{padding:0}
+.deal-detail .deal-contact-details .contact-channel>span{color:#939ba1}
+.deal-detail .deal-company{margin:0 -30px;padding:16px 30px;border-top:1px solid #e4e8eb}
+.deal-company-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.deal-company-head h2{margin:0;font-size:14px;font-weight:400;color:#8b949c}
+.deal-company-head>button{display:flex;align-items:center;gap:5px;border:0;background:none;padding:4px 0;color:#568abe;font-size:14px}
+.deal-company-title-row{display:flex;align-items:center}
+.deal-company-title-row>.deal-company-title{flex:1;min-width:0}
+.deal-detail .deal-company-card{border:0;border-radius:0}
+.deal-detail .deal-company-title{padding:8px 0}
+.deal-detail .deal-company-title b{font-size:15px}
+.deal-detail .deal-company-details{padding:8px 0 0;background:none;border:0}
+.deal-detail .deal-company-details>div{grid-template-columns:145px minmax(0,1fr);gap:12px;font-size:14px;min-height:32px}
+.deal-add-field{display:flex;align-items:center;gap:6px;padding:12px 0;border:0;background:none;color:#568abe;font-size:14px}
+.deal-detail .detail-timeline{background:#f5f5f5}
+.deal-detail .timeline-head{height:42px;min-height:42px;padding:0 16px}
+.deal-detail .timeline-scroll{padding:16px 20px;gap:14px;overflow-anchor:none}
+.deal-detail .deal-pinned-notes{flex:0 0 auto;margin:0;padding:10px 14px 4px;max-height:25vh;overflow:auto;box-shadow:0 4px 7px #0000000a}
+.deal-detail .deal-pinned-notes h3{display:none}
+.deal-detail .deal-pinned-notes .deal-note{background:#fff;border-color:#e4bc76;border-radius:2px;padding:12px 16px;box-shadow:0 2px 7px #00000012}
+.deal-detail .deal-pinned-notes .deal-note p{font-size:14px;line-height:1.4}
+.deal-detail .timeline-item small{font-size:12px;color:#91989e}
+.deal-detail .timeline-item.note-card{padding:12px 16px;box-shadow:none;border-color:#c8c8c8}
+.deal-detail .timeline-item.note-card p{font-size:14px;line-height:1.4}
+.deal-detail .timeline-icon{width:36px;height:36px;flex-basis:36px}
+.deal-detail .timeline-task{border-color:#c5c5c5;border-radius:3px;padding:12px 16px;min-height:66px}
+.deal-detail .timeline-task.completed,.deal-detail .timeline-task.completed:hover{border-color:#c5c5c5}
+.deal-detail .timeline-task.completed .timeline-icon{border-color:#26cd54;color:#26cd54}
+.deal-detail .timeline-task-title,.deal-detail .timeline-task-title strong{font-size:14px;font-weight:400}
+.deal-detail .timeline-task.completed .timeline-task-title{text-decoration:line-through;color:#363b44}
+.deal-detail .timeline-task.completed .timeline-task-result:empty{display:none}
+.deal-detail .date-divider{position:relative;display:flex;align-items:center;gap:10px;font-size:13px;margin:0 -20px;color:#8f969c;line-height:18px}
+.deal-detail .date-divider::before,.deal-detail .date-divider::after{content:'';height:1px;background:#cfcfcf;flex:1}
+.deal-detail .note-compose.deal-compose{padding:10px 14px 12px;border-top:1px solid #ddd;max-height:60vh;overflow:auto}
+.deal-detail .deal-compose-entry textarea{min-height:48px;font-size:14px}
+.deal-detail .deal-compose-modes button{font-size:13px;padding:3px 7px}
+.deal-detail .deal-compose-mail{display:flex;flex-direction:column;gap:9px}
+.deal-detail .deal-compose-mail label{display:grid;grid-template-columns:84px minmax(0,1fr);gap:10px;align-items:center;font-size:14px}
+.deal-detail .deal-compose-mail :is(input,select){height:36px;font-size:14px;border-color:#e4e4e4}
+.deal-detail .deal-compose-mail label:has([aria-label="Ящик отправителя"]){order:4}
+.deal-detail .deal-compose-mail label:has([aria-label="Шаблон письма"]){order:5}
+.deal-detail .deal-compose-email-actions{display:flex;align-items:center;gap:14px}
+.deal-compose-email-actions>button[type=button]{border:0;background:none;color:#92999e;font-size:13px}
+.deal-detail .email-editor{border:0;border-radius:0;flex-shrink:0}
+.deal-detail .email-editor-toolbar{background:#fff;padding:4px 0;gap:4px}
+.deal-detail .email-editor-toolbar button{font-size:12px;border-color:transparent;padding:4px;color:#91999f}
+.deal-detail .email-editor .tiptap{min-height:130px;font-size:14px;padding:8px 0}
+.deal-detail .email-editor-toolbar input{max-width:250px;border:1px solid #e4e4e4;font-size:13px}
+@media(max-width:1100px){.deal-detail :is(.deal-inline-row,.field-row),.deal-detail .deal-contact-details>div:not(.contact-details):not(.custom-fields),.deal-detail .deal-company-details>div{grid-template-columns:105px minmax(0,1fr)}.deal-detail .detail-tabs{gap:8px}.deal-detail .detail-tabs button{font-size:12px}}
+@media(max-width:760px){.deal-detail .detail-hero{padding-inline:18px}.deal-detail .detail-fields{padding-inline:18px}.deal-detail .detail-tabs{margin-inline:-18px;padding-inline:18px;flex-wrap:wrap}.deal-detail .deal-contacts,.deal-detail .deal-company{margin-inline:-18px;padding-inline:18px}.deal-detail .deal-pinned-notes{position:sticky;top:0;z-index:3;background:#f5f5f5;max-height:30vh}.deal-detail .note-compose.deal-compose{max-height:65vh}}
+:root[data-theme=dark] .deal-detail .detail-timeline{background:#1c2a35}:root[data-theme=dark] .deal-detail :is(.deal-inline-text,.custom-field-value){color:#dce4eb}:root[data-theme=dark] .deal-detail .deal-pinned-notes .deal-note{background:#3b382b;color:#f2e7c7}:root[data-theme=dark] .deal-detail .email-editor-toolbar{background:transparent}

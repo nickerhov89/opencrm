@@ -1,3 +1,4 @@
+import {contactDetails,contactView,storedContactMethods} from './contact-details.js';
 import {dealPage} from './deal-pages.js';
 import {eventReport} from './event-report.js';
 import {taskReport} from './task-report.js';
@@ -194,17 +195,18 @@ const event = async (dealId,userId,text) => {
   return db.prepare('INSERT INTO activity (deal_id,user_id,event) VALUES (?,?,?)').run(dealId,userId,text);
 };
 const entityEvent=async (type,id,userId,text)=>await db.prepare('INSERT INTO entity_activity (entity_type,entity_id,user_id,event) VALUES (?,?,?,?)').run(type,id,userId,text);
-const entityFieldLabels={name:'Название',owner_id:'Ответственный',company_id:'Компания',position:'Должность',telegram:'Telegram',website:'Сайт',address:'Адрес',phone:'Телефон',email:'Email',tags:'Теги',notes:'Примечание'};
+const entityFieldLabels={name:'Название',owner_id:'Ответственный',company_id:'Компания',position:'Должность',telegram:'Telegram',contact_methods:'Дополнительные контакты',time_zone:'Часовой пояс',website:'Сайт',address:'Адрес',phone:'Телефон',email:'Email',tags:'Теги',notes:'Примечание'};
 const entityFieldValue=async (field,raw)=>{
   if(raw==null||raw==='')return '—';
   if(field==='owner_id')return (await db.prepare('SELECT name FROM users WHERE id=?').get(raw))?.name||'—';
   if(field==='company_id')return (await db.prepare('SELECT name FROM companies WHERE id=?').get(raw))?.name||'—';
   if(field==='contact_id')return (await db.prepare('SELECT name FROM contacts WHERE id=?').get(raw))?.name||'—';
+  if(field==='contact_methods')return storedContactMethods(raw).map(item=>item.value).join(', ').slice(0,160)||'—';
   return String(raw).replace(/[\r\n\t]+/g,' ').slice(0,160);
 };
 const logEntityChanges=async (type,id,userId,old,saved)=>{
   for(const [field,label] of Object.entries(entityFieldLabels)){
-    if(!(field in saved)||String(old[field]??'')===String(saved[field]??''))continue;
+    if(!(field in saved)||(field==='contact_methods'?JSON.stringify(storedContactMethods(old[field])):String(old[field]??''))===(field==='contact_methods'?JSON.stringify(saved[field]??[]):String(saved[field]??'')))continue;
     await entityEvent(type,id,userId,`Поле «${label}»: ${await entityFieldValue(field,old[field])} → ${await entityFieldValue(field,saved[field])}`);
   }
 };
@@ -234,7 +236,8 @@ const customFieldsFor=async (type,id)=>await db.prepare('SELECT f.*,COALESCE(v.v
 const attachmentsFor=async (type,id)=>await db.prepare('SELECT a.id,a.filename,a.mime_type,a.byte_size,a.created_at,u.name author FROM attachments a LEFT JOIN users u ON u.id=a.user_id WHERE a.entity_type=? AND a.entity_id=? ORDER BY a.id DESC').all(type,id);
 const dealContactsFor=async (req,id)=>{
   const contact=req.access.sql('contact','read','c'),company=req.access.sql('company','read','co');
-  return await db.prepare(`SELECT c.id,c.name,c.position,c.phone,c.email,c.company_id,co.name company_name FROM deal_contacts dc JOIN contacts c ON c.id=dc.contact_id AND c.deleted_at IS NULL AND (${contact.sql}) LEFT JOIN companies co ON co.id=c.company_id AND co.deleted_at IS NULL AND (${company.sql}) WHERE dc.deal_id=? ORDER BY (c.id=(SELECT contact_id FROM deals WHERE id=?)) DESC,dc.created_at,c.id`).all(...contact.params,...company.params,id,id);
+  const rows=await db.prepare(`SELECT c.id,c.name,c.position,c.phone,c.email,c.telegram,c.contact_methods,c.time_zone,c.company_id,co.name company_name FROM deal_contacts dc JOIN contacts c ON c.id=dc.contact_id AND c.deleted_at IS NULL AND (${contact.sql}) LEFT JOIN companies co ON co.id=c.company_id AND co.deleted_at IS NULL AND (${company.sql}) WHERE dc.deal_id=? ORDER BY (c.id=(SELECT contact_id FROM deals WHERE id=?)) DESC,dc.created_at,c.id`).all(...contact.params,...company.params,id,id);
+  return Promise.all(rows.map(async row=>({...contactView(row),custom_fields:await customFieldsFor('contact',row.id)})));
 };
 
 app.get('/api/status', async (_req,res) => res.json({ setup: (await db.prepare('SELECT COUNT(*) n FROM users').get()).n === 0 }));
@@ -932,7 +935,7 @@ app.get('/api/companies/:id',auth,async (req,res) => {
   const dealList=await db.prepare(`${dealView.sql} WHERE d.company_id=? AND d.deleted_at IS NULL AND (${dealRead.sql}) ORDER BY d.id DESC`).all(...dealView.params,id,...dealRead.params);
   const tasks=taskReadCondition(req,{task:'t',deal:'d',contact:'c',company:'co'});
   const taskRows=await db.prepare(`SELECT t.*,d.name deal_name,u.name owner_name FROM tasks t LEFT JOIN deals d ON d.id=t.deal_id LEFT JOIN contacts c ON c.id=t.contact_id LEFT JOIN companies co ON co.id=t.company_id LEFT JOIN users u ON u.id=t.owner_id WHERE t.deleted_at IS NULL AND (t.company_id=? OR d.company_id=?) AND (t.deal_id IS NULL OR d.deleted_at IS NULL) AND ${tasks.sql} ORDER BY t.completed_at IS NOT NULL,t.due_at,t.id DESC`).all(id,id,...tasks.params);
-  res.json({...company,...await relatedTimeline(db,req,'company',id),contacts:contactList,deals:dealList,tasks:taskRows,activity:await db.prepare("SELECT a.*,u.name author FROM entity_activity a LEFT JOIN users u ON u.id=a.user_id WHERE a.entity_type='company' AND a.entity_id=? ORDER BY a.created_at DESC,a.id DESC LIMIT 500").all(id),timeline_notes:await db.prepare("SELECT n.*,u.name author FROM entity_notes n LEFT JOIN users u ON u.id=n.user_id WHERE n.entity_type='company' AND n.entity_id=? ORDER BY n.id DESC").all(id),custom_fields:await customFieldsFor('company',id),attachments:req.access.policy?.files?.read===true?await attachmentsFor('company',id):[]});
+  res.json({...company,...await relatedTimeline(db,req,'company',id),contacts:contactList.map(contactView),deals:dealList,tasks:taskRows,activity:await db.prepare("SELECT a.*,u.name author FROM entity_activity a LEFT JOIN users u ON u.id=a.user_id WHERE a.entity_type='company' AND a.entity_id=? ORDER BY a.created_at DESC,a.id DESC LIMIT 500").all(id),timeline_notes:await db.prepare("SELECT n.*,u.name author FROM entity_notes n LEFT JOIN users u ON u.id=n.user_id WHERE n.entity_type='company' AND n.entity_id=? ORDER BY n.id DESC").all(id),custom_fields:await customFieldsFor('company',id),attachments:req.access.policy?.files?.read===true?await attachmentsFor('company',id):[]});
 });
 app.post('/api/companies',auth,requirePermission('company','create'),async (req,res)=>{
   if(!required(req.body.name,255))return fail(res,400,'Укажите компанию');
@@ -953,7 +956,7 @@ app.patch('/api/companies/:id',auth,requirePermission('company','edit'),async (r
   await db.transaction(async ()=>{await db.prepare('UPDATE companies SET name=?,owner_id=?,website=?,address=?,phone=?,email=?,notes=?,tags=? WHERE id=?').run(saved.name,saved.owner_id,saved.website,saved.address,saved.phone,saved.email,saved.notes,saved.tags,id);await logEntityChanges('company',id,req.user.id,old,saved)})();
   res.json({ok:true});
 });
-app.get('/api/contacts',auth,async (req,res) => { const q=value(req.query.q,120),contact=req.access.sql('contact','read','c'),company=req.access.sql('company','read','co'); res.json(await db.prepare(`SELECT c.*,co.name company_name,u.name owner_name FROM contacts c LEFT JOIN companies co ON co.id=c.company_id AND co.deleted_at IS NULL AND (${company.sql}) LEFT JOIN users u ON u.id=c.owner_id WHERE c.deleted_at IS NULL AND (${contact.sql}) AND (c.name LIKE ? OR c.email LIKE ? OR c.tags LIKE ?) ORDER BY c.id DESC LIMIT 500`).all(...company.params,...contact.params,`%${q}%`,`%${q}%`,`%${q}%`)); });
+app.get('/api/contacts',auth,async (req,res) => { const q=value(req.query.q,120),contact=req.access.sql('contact','read','c'),company=req.access.sql('company','read','co'); res.json(await db.prepare(`SELECT c.*,co.name company_name,u.name owner_name FROM contacts c LEFT JOIN companies co ON co.id=c.company_id AND co.deleted_at IS NULL AND (${company.sql}) LEFT JOIN users u ON u.id=c.owner_id WHERE c.deleted_at IS NULL AND (${contact.sql}) AND (c.name LIKE ? OR c.email LIKE ? OR c.tags LIKE ?) ORDER BY c.id DESC LIMIT 500`).all(...company.params,...contact.params,`%${q}%`,`%${q}%`,`%${q}%`).then(rows=>rows.map(contactView))); });
 app.get('/api/contacts/:id',auth,async (req,res) => {
   const id=int(req.params.id);
   if(!await entityAllowed(req,'contact',id))return fail(res,404,'Контакт не найден');
@@ -964,7 +967,7 @@ app.get('/api/contacts/:id',auth,async (req,res) => {
   const dealList=await db.prepare(`${dealView.sql} WHERE (d.contact_id=? OR EXISTS(SELECT 1 FROM deal_contacts dc WHERE dc.deal_id=d.id AND dc.contact_id=?)) AND d.deleted_at IS NULL AND (${dealRead.sql}) ORDER BY d.id DESC`).all(...dealView.params,id,id,...dealRead.params);
   const tasks=taskReadCondition(req,{task:'t',deal:'d',contact:'c',company:'co'});
   const taskRows=await db.prepare(`SELECT t.*,d.name deal_name,u.name owner_name FROM tasks t LEFT JOIN deals d ON d.id=t.deal_id LEFT JOIN contacts c ON c.id=t.contact_id LEFT JOIN companies co ON co.id=t.company_id LEFT JOIN users u ON u.id=t.owner_id WHERE t.deleted_at IS NULL AND (t.contact_id=? OR d.contact_id=? OR EXISTS(SELECT 1 FROM deal_contacts dc WHERE dc.deal_id=d.id AND dc.contact_id=?)) AND (t.deal_id IS NULL OR d.deleted_at IS NULL) AND ${tasks.sql} ORDER BY t.id DESC`).all(id,id,id,...tasks.params);
-  res.json({...contact,...await relatedTimeline(db,req,'contact',id),deals:dealList,tasks:taskRows,activity:await db.prepare("SELECT a.*,u.name author FROM entity_activity a LEFT JOIN users u ON u.id=a.user_id WHERE a.entity_type='contact' AND a.entity_id=? ORDER BY a.created_at DESC,a.id DESC LIMIT 500").all(id),timeline_notes:await db.prepare("SELECT n.*,u.name author FROM entity_notes n LEFT JOIN users u ON u.id=n.user_id WHERE n.entity_type='contact' AND n.entity_id=? ORDER BY n.id DESC").all(id),custom_fields:await customFieldsFor('contact',id),attachments:req.access.policy?.files?.read===true?await attachmentsFor('contact',id):[]});
+  res.json({...contactView(contact),...await relatedTimeline(db,req,'contact',id),deals:dealList,tasks:taskRows,activity:await db.prepare("SELECT a.*,u.name author FROM entity_activity a LEFT JOIN users u ON u.id=a.user_id WHERE a.entity_type='contact' AND a.entity_id=? ORDER BY a.created_at DESC,a.id DESC LIMIT 500").all(id),timeline_notes:await db.prepare("SELECT n.*,u.name author FROM entity_notes n LEFT JOIN users u ON u.id=n.user_id WHERE n.entity_type='contact' AND n.entity_id=? ORDER BY n.id DESC").all(id),custom_fields:await customFieldsFor('contact',id),attachments:req.access.policy?.files?.read===true?await attachmentsFor('contact',id):[]});
 });
 app.post('/api/contacts',auth,requirePermission('contact','create'),async (req,res)=>{
   if(!required(req.body.name,255))return fail(res,400,'Укажите контакт');
@@ -972,8 +975,9 @@ app.post('/api/contacts',auth,requirePermission('contact','create'),async (req,r
   if(company&&!await idExists('companies',company)||!await idExists('users',owner))return fail(res,400,'Проверьте контакт');
   if(!await canAssignOwner(req,'contact',owner,'create'))return fail(res,403,'Можно назначать только себе');
   if(company&&!await entityAllowed(req,'company',company))return fail(res,403,'Нет доступа к компании');
-  const saved={name:req.body.name.trim(),company_id:company,owner_id:owner,phone:value(req.body.phone,80),email:value(req.body.email,254),position:value(req.body.position,255),telegram:value(req.body.telegram,120),notes:value(req.body.notes,5000),tags:value(req.body.tags,1000)};
-  const id=await db.transaction(async ()=>{const row=await db.prepare('INSERT INTO contacts (name,company_id,owner_id,phone,email,position,telegram,notes,tags) VALUES (?,?,?,?,?,?,?,?,?)').run(saved.name,saved.company_id,saved.owner_id,saved.phone,saved.email,saved.position,saved.telegram,saved.notes,saved.tags);await entityEvent('contact',row.lastInsertRowid,req.user.id,'Контакт создан');return row.lastInsertRowid})();
+  let details;try{details=contactDetails(req.body)}catch(error){return fail(res,400,error.message)}
+  const saved={...details,name:req.body.name.trim(),company_id:company,owner_id:owner,phone:value(req.body.phone,80),email:value(req.body.email,254),position:value(req.body.position,255),telegram:value(req.body.telegram,120),notes:value(req.body.notes,5000),tags:value(req.body.tags,1000)};
+  const id=await db.transaction(async ()=>{const row=await db.prepare('INSERT INTO contacts (name,company_id,owner_id,phone,email,position,telegram,notes,tags,contact_methods,time_zone) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(saved.name,saved.company_id,saved.owner_id,saved.phone,saved.email,saved.position,saved.telegram,saved.notes,saved.tags,JSON.stringify(saved.contact_methods),saved.time_zone);await entityEvent('contact',row.lastInsertRowid,req.user.id,'Контакт создан');return row.lastInsertRowid})();
   res.status(201).json({id});
 });
 app.patch('/api/contacts/:id',auth,requirePermission('contact','edit'),async (req,res)=>{
@@ -983,8 +987,9 @@ app.patch('/api/contacts/:id',auth,requirePermission('contact','edit'),async (re
   if(!required(x.name,255)||company&&company!==old.company_id&&!await idExists('companies',company)||x.owner_id!==null&&!await idExists('users',owner))return fail(res,400,'Проверьте контакт');
   if(!await canAssignOwner(req,'contact',owner,'edit'))return fail(res,403,'Можно назначать только себе');
   if(company&&!await entityAllowed(req,'company',company))return fail(res,403,'Нет доступа к компании');
-  const saved={name:x.name.trim(),company_id:company,owner_id:owner,phone:value(x.phone,80),email:value(x.email,254),position:value(x.position,255),telegram:value(x.telegram??'',120),notes:value(x.notes,5000),tags:value(x.tags,1000)};
-  await db.transaction(async ()=>{await db.prepare('UPDATE contacts SET name=?,company_id=?,owner_id=?,phone=?,email=?,position=?,telegram=?,notes=?,tags=? WHERE id=?').run(saved.name,saved.company_id,saved.owner_id,saved.phone,saved.email,saved.position,saved.telegram,saved.notes,saved.tags,id);await logEntityChanges('contact',id,req.user.id,old,saved)})();
+  let details;try{details=contactDetails({...x,contact_methods:req.body.contact_methods===undefined?storedContactMethods(old.contact_methods):req.body.contact_methods})}catch(error){return fail(res,400,error.message)}
+  const saved={...details,name:x.name.trim(),company_id:company,owner_id:owner,phone:value(x.phone,80),email:value(x.email,254),position:value(x.position,255),telegram:value(x.telegram??'',120),notes:value(x.notes,5000),tags:value(x.tags,1000)};
+  await db.transaction(async ()=>{await db.prepare('UPDATE contacts SET name=?,company_id=?,owner_id=?,phone=?,email=?,position=?,telegram=?,notes=?,tags=?,contact_methods=?,time_zone=? WHERE id=?').run(saved.name,saved.company_id,saved.owner_id,saved.phone,saved.email,saved.position,saved.telegram,saved.notes,saved.tags,JSON.stringify(saved.contact_methods),saved.time_zone,id);await logEntityChanges('contact',id,req.user.id,old,saved)})();
   res.json({ok:true});
 });
 app.post('/api/entity-notes/:entity_type/:id',auth,async (req,res) => { const type=req.params.entity_type,id=int(req.params.id);if(!['contact','company'].includes(type))return fail(res,404,'Маршрут не найден');if(!allowed(req,type,'edit'))return fail(res,403,'Нет прав на это действие');if(!await entityAllowed(req,type,id))return fail(res,404,'Запись не найдена');if(!required(req.body.body,10000))return fail(res,400,'Введите заметку'); const r=await db.prepare('INSERT INTO entity_notes (entity_type,entity_id,user_id,body) VALUES (?,?,?,?)').run(type,id,req.user.id,req.body.body.trim());res.status(201).json({id:r.lastInsertRowid}); });
@@ -1305,6 +1310,19 @@ app.post('/api/deals/:id/contacts/new',auth,requirePermission('deal','edit'),req
     if(!deal.contact_id)await db.prepare('UPDATE deals SET contact_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(contactId,dealId);
     await event(dealId,req.user.id,`Контакт добавлен: ${saved.name}`);
     return contactId;
+  })();
+  res.status(201).json({id,deal_id:dealId});
+});
+app.post('/api/deals/:id/company/new',auth,requirePermission('deal','edit'),requirePermission('company','create'),async (req,res)=>{
+  if(!required(req.body?.name,255))return fail(res,400,'Укажите компанию');
+  if(!await canAssignOwner(req,'company',req.user.id,'create'))return fail(res,403,'Нет прав на создание компании с этим ответственным');
+  const dealId=int(req.params.id);
+  const id=await db.transaction(async ()=>{
+    const row=await db.prepare('INSERT INTO companies (name,owner_id,phone,email,website) VALUES (?,?,?,?,?)').run(req.body.name.trim(),req.user.id,value(req.body.phone,80),value(req.body.email,254),value(req.body.website,255));
+    await db.prepare('UPDATE deals SET company_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(row.lastInsertRowid,dealId);
+    await entityEvent('company',row.lastInsertRowid,req.user.id,'Компания создана');
+    await event(dealId,req.user.id,`Компания добавлена: ${req.body.name.trim()}`);
+    return row.lastInsertRowid;
   })();
   res.status(201).json({id,deal_id:dealId});
 });

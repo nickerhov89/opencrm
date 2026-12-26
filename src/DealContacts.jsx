@@ -1,8 +1,10 @@
+import ContactDetails from './ContactDetails.jsx';
+import CustomFields from './CustomFields.jsx';
 import React,{useEffect,useMemo,useState} from 'react';
 import {ChevronDown,Mail,Phone,Plus,UserRound,X} from 'lucide-react';
 import './deal-contacts.css';
 
-export default function DealContacts({deal,contacts,onOpen,onAdd,onCreate,onRemove}){
+export default function DealContacts({deal,contacts,onOpen,onAdd,onCreate,onRemove,onSaveContact,onSaveField,onEmail,onError}){
   const [adding,setAdding]=useState(false),[search,setSearch]=useState(''),[busy,setBusy]=useState(false);
   const [creating,setCreating]=useState(false),[draft,setDraft]=useState({name:'',phone:'',email:'',position:''});
   const [expandedId,setExpandedId]=useState(deal.contact_id);
@@ -13,7 +15,7 @@ export default function DealContacts({deal,contacts,onOpen,onAdd,onCreate,onRemo
   const create=async event=>{event.preventDefault();if(!draft.name.trim())return;setBusy(true);try{if(await onCreate(draft)){setAdding(false);setCreating(false);setSearch('');setDraft({name:'',phone:'',email:'',position:''})}}finally{setBusy(false)}};
   const remove=async id=>{setBusy(true);try{await onRemove(id)}finally{setBusy(false)}};
   return <section className="deal-contacts">
-    <div className="deal-contacts-head"><h2>КОНТАКТЫ <span>{linked.length}</span></h2><button onClick={()=>setAdding(open=>!open)}><Plus size={14}/> Добавить</button></div>
+    <div className="deal-contacts-head"><h2>Контакты <span>{linked.length}</span></h2><button onClick={()=>setAdding(open=>!open)}><Plus size={14}/> Добавить контакт</button></div>
     {linked.map(contact=>{
       const expanded=expandedId===contact.id;
       return <div className={'deal-contact'+(expanded?' is-expanded':'')} key={contact.id}>
@@ -22,7 +24,7 @@ export default function DealContacts({deal,contacts,onOpen,onAdd,onCreate,onRemo
           <button className="deal-contact-open" onClick={()=>onOpen(contact.id)}><span className="deal-related-avatar"><UserRound size={19}/></span><span><b>{contact.name}</b><small>{contact.company_name||contact.position||'Контакт'}{contact.id===deal.contact_id?' · основной':''}</small></span></button>
           <div className="deal-contact-actions">{contact.phone&&<a href={`tel:${contact.phone.replace(/[^+\d]/g,'')}`} aria-label={`Позвонить: ${contact.name}`} title={contact.phone}><Phone size={15}/></a>}{contact.email&&<a href={`mailto:${contact.email.replace(/[\r\n?#]/g,'')}`} aria-label={`Написать письмо: ${contact.name}`} title={contact.email}><Mail size={15}/></a>}<button className="deal-contact-remove" aria-label={`Убрать связь с ${contact.name}`} title="Убрать из сделки" disabled={busy} onClick={()=>remove(contact.id)}><X size={15}/></button></div>
         </div>
-        {expanded&&<div className="deal-contact-details">{contact.position&&<div><span>Должность</span><b>{contact.position}</b></div>}{contact.phone&&<div><span>Телефон</span><a href={`tel:${contact.phone.replace(/[^+\d]/g,'')}`}>{contact.phone}</a></div>}{contact.email&&<div><span>Email</span><a href={`mailto:${contact.email.replace(/[\r\n?#]/g,'')}`}>{contact.email}</a></div>}{contact.company_name&&<div><span>Компания</span><b>{contact.company_name}</b></div>}</div>}
+        {expanded&&<div className="deal-contact-details"><ContactDetails contact={contact} onSave={patch=>onSaveContact(contact.id,patch)} onEmail={onEmail} onError={onError}/>{contact.position&&<div><span>Должность</span><b>{contact.position}</b></div>}{contact.company_name&&<div><span>Компания</span><b>{contact.company_name}</b></div>}<CustomFields fields={contact.custom_fields||[]} onSave={(field,value)=>onSaveField(contact.id,field,value)}/></div>}
       </div>;
     })}
     {!linked.length&&<p>Контакты не привязаны</p>}
