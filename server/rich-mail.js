@@ -2,7 +2,8 @@ import sanitize from 'sanitize-html';
 import sharp from 'sharp';
 import {randomUUID} from 'node:crypto';
 import {convert} from 'html-to-text';
-const options={allowedTags:['p','br','strong','b','em','i','u','s','ul','ol','li','blockquote','h1','h2','h3','table','thead','tbody','tr','th','td','a','img'],allowedAttributes:{a:['href','title'],img:['src','alt'],td:['colspan','rowspan'],th:['colspan','rowspan']},allowedSchemes:['https','http','mailto'],allowedSchemesByTag:{img:['data','cid']},allowProtocolRelative:false,transformTags:{a:(_tag,attrs)=>({tagName:'a',attribs:/^(https?:|mailto:)/i.test(attrs.href||'')?{href:attrs.href,title:attrs.title||''}:{}})}};
+const color=/^(?:#[a-fA-F0-9]{3,8}|rgba?\([\d\s,.%]+\))$/;
+const options={allowedStyles:{'*':{color:[color],'background-color':[color],'font-size':[/^(?:[89]|[1-6]\d|7[0-2])(?:px|pt)$/],'text-align':[/^(?:left|center|right|justify)$/]}},allowedTags:['span','mark','p','br','strong','b','em','i','u','s','ul','ol','li','blockquote','h1','h2','h3','table','thead','tbody','tr','th','td','a','img'],allowedAttributes:{span:['style'],mark:['style'],p:['style'],h1:['style'],h2:['style'],h3:['style'],a:['href','title'],img:['src','alt'],td:['colspan','rowspan'],th:['colspan','rowspan']},allowedSchemes:['https','http','mailto'],allowedSchemesByTag:{img:['data','cid']},allowProtocolRelative:false,transformTags:{a:(_tag,attrs)=>({tagName:'a',attribs:/^(https?:|mailto:)/i.test(attrs.href||'')?{href:attrs.href,title:attrs.title||''}:{}})}};
 export async function prepareRichMail(html){
  if(html===undefined||html===null||html==='')return null;
  if(typeof html!=='string'||html.length>8*1024*1024)throw Object.assign(Error('Слишком большой текст письма'),{status:400});

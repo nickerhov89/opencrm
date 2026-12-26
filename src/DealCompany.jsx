@@ -1,14 +1,14 @@
-import React from 'react';
-import {Building2,ChevronRight,Mail,Phone} from 'lucide-react';
+import React,{useState} from 'react';
+import {Building2,ChevronRight,Plus,X} from 'lucide-react';
 import './deal-company.css';
 
-export default function DealCompany({deal,onOpen}){
-  if(!deal.company_name)return null;
-  const details=[
-    ['Телефон',deal.company_phone,deal.company_phone?`tel:${deal.company_phone.replace(/[^+\d]/g,'')}`:null],
-    ['Email',deal.company_email,deal.company_email?`mailto:${deal.company_email.replace(/[\r\n?#]/g,'')}`:null],
-    ['Сайт',deal.company_website,null],
-    ['Адрес',deal.company_address,null]
-  ].filter(([,value])=>value);
-  return <section className="deal-company"><h2>КОМПАНИЯ</h2><div className="deal-company-card"><button className="deal-company-title" onClick={()=>onOpen(deal.company_id)}><span className="deal-company-avatar"><Building2 size={19}/></span><b>{deal.company_name}</b><ChevronRight size={16}/></button>{details.length>0&&<div className="deal-company-details">{details.map(([label,value,href])=><div key={label}><span>{label}</span>{href?<a href={href}>{label==='Телефон'&&<Phone size={12}/>} {label==='Email'&&<Mail size={12}/>} {value}</a>:<b>{value}</b>}</div>)}</div>}</div></section>;
+export default function DealCompany({deal,companies=[],onOpen,onSave,onCreate}){
+  const [adding,setAdding]=useState(false),[creating,setCreating]=useState(false),[search,setSearch]=useState(''),[busy,setBusy]=useState(false),[draft,setDraft]=useState({name:'',phone:'',email:'',website:''});
+  const options=companies.filter(company=>company.id!==deal.company_id&&company.name.toLocaleLowerCase('ru').includes(search.toLocaleLowerCase('ru'))).slice(0,30);
+  const commit=async action=>{setBusy(true);try{if((await action())!==false){setAdding(false);setCreating(false);setSearch('')}}finally{setBusy(false)}};
+  const details=[['Телефон',deal.company_phone,deal.company_phone?'tel:'+deal.company_phone.replace(/[^+\d]/g,''):null],['Email',deal.company_email,deal.company_email?'mailto:'+deal.company_email.replace(/[\r\n?#]/g,''):null],['Сайт',deal.company_website,null],['Адрес',deal.company_address,null]].filter(([,value])=>value);
+  return <section className="deal-company"><div className="deal-company-head"><h2>Компания</h2><button type="button" onClick={()=>setAdding(!adding)}><Plus size={15}/>{deal.company_id?'Изменить компанию':'Добавить компанию'}</button></div>
+    {deal.company_name&&<div className="deal-company-card"><div className="deal-company-title-row"><button className="deal-company-title" onClick={()=>onOpen(deal.company_id)}><span className="deal-company-avatar"><Building2 size={19}/></span><b>{deal.company_name}</b><ChevronRight size={16}/></button><button className="deal-contact-remove" aria-label="Убрать компанию из сделки" disabled={busy} onClick={()=>commit(()=>onSave({company_id:null}))}><X size={15}/></button></div>{details.length>0&&<div className="deal-company-details">{details.map(([label,value,href])=><div key={label}><span>{label}</span>{href?<a href={href}>{value}</a>:<b>{value}</b>}</div>)}</div>}</div>}
+    {adding&&<div className="deal-contact-picker">{creating?<form className="deal-contact-create" onSubmit={event=>{event.preventDefault();void commit(()=>onCreate(draft))}}><strong>Новая компания</strong>{[['name','Название *'],['phone','Телефон'],['email','Email'],['website','Сайт']].map(([key,label])=><input key={key} autoFocus={key==='name'} required={key==='name'} maxLength={key==='phone'?80:254} type={key==='email'?'email':key==='phone'?'tel':'text'} aria-label={label} placeholder={label} value={draft[key]} onChange={event=>setDraft({...draft,[key]:event.target.value})}/>)}<div className="deal-contact-create-actions"><button type="button" disabled={busy} onClick={()=>setCreating(false)}>Назад</button><button type="submit" disabled={busy||!draft.name.trim()}>Создать и привязать</button></div></form>:<><input autoFocus aria-label="Найти компанию" placeholder="Найти компанию" value={search} onChange={event=>setSearch(event.target.value)}/><div>{options.map(company=><button key={company.id} disabled={busy} onClick={()=>commit(()=>onSave({company_id:company.id}))}><b>{company.name}</b><small>{company.email||company.phone}</small></button>)}{!options.length&&<span>Подходящих компаний нет</span>}</div><button className="deal-contact-create-trigger" disabled={busy} onClick={()=>{setDraft({name:search.trim(),phone:'',email:'',website:''});setCreating(true)}}><Plus size={14}/> Создать новую компанию</button></>}<button type="button" className="deal-contact-picker-close" onClick={()=>{setAdding(false);setCreating(false)}}>Закрыть</button></div>}
+  </section>;
 }

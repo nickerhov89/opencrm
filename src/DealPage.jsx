@@ -1,7 +1,9 @@
+import CustomFieldEditor from './CustomFieldEditor.jsx';
+import {contactMethods} from './contact-methods.js';
 import {pathForDeal} from './route.js';
 import {accountDateTimeInput,formatTimestamp,parseTimestamp} from './date-time.js';
 import {taskBoardSchedule,taskSchedule} from './task-time.js';
-import React, {useEffect, useMemo, useRef, useState} from 'react';
+import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {ArrowLeft, Check, CheckCircle2, ChevronDown, ChevronUp, Clock3, Mail, MessageCircle, MessageSquareText, MoreHorizontal, Phone, Pin, Plus, Search, X} from 'lucide-react';
 import CustomFields from './CustomFields.jsx';
 import Attachments from './Attachments.jsx';
@@ -18,6 +20,7 @@ import DetailResizer, {useDetailSplit} from './DetailResizer.jsx';
 import {DealPluginPanels} from './plugins.jsx';
 import './deal-page.css';
 import './deal-timeline.css';
+import './deal-card-refresh.css';
 import {lossReasons} from './loss-reasons.js';
 import {stageDuration} from './deal-stage-time.js';
 
@@ -64,7 +67,7 @@ function ChatEntry({item}){
 }
 
 // The first address of every deal contact, then the company's: where a new letter goes by default.
-const dealRecipients=deal=>{const first=text=>String(text||'').split(/[,;\s]+/).map(item=>item.trim().toLowerCase()).find(item=>item.includes('@'));const list=(deal.contacts||[]).map(contact=>first(contact.email)).filter(Boolean);if(!list.length&&first(deal.company_email))list.push(first(deal.company_email));return [...new Set(list)]};
+const dealRecipients=deal=>{const first=text=>String(text||'').split(/[,;\s]+/).map(item=>item.trim().toLowerCase()).find(item=>item.includes('@'));const list=(deal.contacts||[]).map(contact=>first(contactMethods(contact).find(method=>method.kind==='email')?.value)).filter(Boolean);if(!list.length&&first(deal.company_email))list.push(first(deal.company_email));return [...new Set(list)]};
 function DealStatistics({deal,show,activityCount}){
   const tasks=deal.tasks,done=tasks.filter(t=>t.completed_at);
   const comm=deal.communications||[],calls=comm.filter(c=>c.kind==='call');
@@ -107,7 +110,12 @@ export default function DealPage({api,onRelatedCreate,onFieldSettings,onHistoryS
     }catch{}
     return {order:[],hidden:[]};
   });
-  const [layoutDraft,setLayoutDraft]=useState(null);
+  const [layoutDraft,setLayoutDraft]=useState(null),[newField,setNewField]=useState(false),[emailRequest,setEmailRequest]=useState(null);
+  const composeEmail=to=>setEmailRequest({to,nonce:Date.now()});
+  const saveContact=async(id,patch)=>{try{await api('/contacts/'+id,{method:'PATCH',body:patch});await onUploaded();return true}catch(error){onError(error);return false}};
+  const saveContactField=async(id,field,value)=>{try{await api('/custom-fields/'+field.id+'/values/'+id,{method:'PUT',body:{value}});await onUploaded();return true}catch(error){onError(error);return false}};
+  const createCompany=async body=>{try{await api('/deals/'+deal.id+'/company/new',{method:'POST',body});await onUploaded();return true}catch(error){onError(error);return false}};
+  const createField=async body=>{try{const field=await api('/custom-fields',{method:'POST',body});if(body.entity_type==='deal'){const next={order:[...layout.order,field.id],hidden:layout.hidden.filter(id=>id!==field.id)};setLayout(next);try{localStorage.setItem(layoutKey,JSON.stringify(next))}catch{}}await onUploaded();setNewField(false);setTab('Основное')}catch(error){onError(error)}};
   const fields=orderedFields(deal.custom_fields);
   const arrange=prefs=>{
     const ranks=new Map(prefs.order.map((id,i)=>[id,i]));
@@ -125,7 +133,7 @@ export default function DealPage({api,onRelatedCreate,onFieldSettings,onHistoryS
     setLayout(layoutDraft);
     setTab('Основное');
   }
-  const split=useDetailSplit(Math.max(420,Math.min(615,Math.round(window.innerWidth*.26))));
+  const split=useDetailSplit(480);
   const telegram=useDealTelegram({api,deal,onChange:onUploaded,onError});
   const [movingTask,setMovingTask]=useState(false);
   const moveTask=async(task,schedule)=>{
@@ -158,7 +166,8 @@ export default function DealPage({api,onRelatedCreate,onFieldSettings,onHistoryS
     return {...a,type:'activity',sort_at:a.created_at,event:step?step.before_name+' → '+step.after_name+' · '+step.pipeline_name:a.event};
   }),...(deal.related_activity||[]).map(a=>({...a,id:-a.id,type:'activity',sort_at:a.created_at})),...deal.tasks.map(task=>({...task,type:'task',sort_at:task.completed_at||task.due_at||task.created_at}))].sort((a,b)=>(parseStamp(a.sort_at)?.getTime()??0)-(parseStamp(b.sort_at)?.getTime()??0)||a.id-b.id),[deal,extra]);
   const [resultIndex,setResultIndex]=useState(0);
-  const timelineScrollRef=useRef(null);
+  const timelineScrollRef=useRef(null),followLatest=useRef(true);
+  useLayoutEffect(()=>{followLatest.current=true;setEmailRequest(null)},[deal.id]);
   const changeQuery=value=>{
     setSearchPage(0);setDeep(null);setTimelineQuery(value);
     setResultIndex(0);
@@ -175,6 +184,7 @@ export default function DealPage({api,onRelatedCreate,onFieldSettings,onHistoryS
   const filteredTimeline=timeline.filter(item=>!(item.type==='note'&&item.pinned)&&matchesTimeline(item));
   const visibleTimeline=query?filteredTimeline:groupActivity(filteredTimeline);
   const pinnedNotes=deal.notes.filter(item=>item.pinned&&matchesTimeline({...item,type:'note'}));
+  useLayoutEffect(()=>{const container=timelineScrollRef.current;if(container&&!query&&timelineType==='all'&&followLatest.current)container.scrollTop=container.scrollHeight},[deal.id,visibleTimeline.length,query,timelineType]);
   const resultCount=pinnedNotes.length+filteredTimeline.length;
   const activeResult=Math.min(resultIndex,resultCount-1);
   const selectResult=direction=>{
@@ -222,6 +232,7 @@ export default function DealPage({api,onRelatedCreate,onFieldSettings,onHistoryS
   </div></div>
   {tab==='Настроить'&&layoutDraft&&<section className="detail-fields deal-layout-settings">
     <h3>Поля сделки</h3>
+    {me.role==='admin'&&<button className="deal-add-field" onClick={()=>setNewField(true)}><Plus size={15}/> Добавить поле</button>}
     {onFieldSettings&&<button onClick={onFieldSettings}>Настройка свойств полей</button>}
     <p>Порядок и видимость полей для вашего профиля на этом устройстве. Скрытые значения сохраняются.</p>
     <div className="deal-layout-actions">
@@ -235,7 +246,7 @@ export default function DealPage({api,onRelatedCreate,onFieldSettings,onHistoryS
       <button disabled={i===fields.length-1} aria-label={'Ниже — '+f.name} onClick={()=>moveField(i,1)}><ChevronDown size={16}/></button>
     </div>)}
   </section>}
-  {tab==='Основное'&&<div className="detail-fields deal-inline-fields"><InlineField label="Отв-ный" value={deal.owner_id} display={deal.owner_name} options={users} type="select" onSave={owner_id=>save({owner_id})}/><InlineField label="Бюджет" value={deal.amount} display={money(deal.amount)} type="number" onSave={amount=>save({amount})}/><CustomFields emptyLabel="" fields={arrange(layout).filter(f=>!layout.hidden.includes(f.id))} onSave={onSaveField}/><InlineField label="Контакт" value={deal.contact_id} display={deal.contact_name} options={contacts} type="select" onSave={contact_id=>save({contact_id})} onOpen={deal.contact_name?()=>onOpenContact(deal.contact_id):undefined}/><InlineField label="Компания" value={deal.company_id} display={deal.company_name} options={companies} type="select" onSave={company_id=>save({company_id})} onOpen={deal.company_name?()=>onOpenCompany(deal.company_id):undefined}/>{!(deal.custom_fields||[]).some(field=>/^источник$/i.test(String(field.name).trim()))&&<InlineField label="Источник" value={deal.source} display={deal.source} onSave={source=>save({source})}/>}<InlineField label="Теги" value={deal.tags} display={deal.tags} onSave={tags=>save({tags})}/><InlineField label="Описание" value={deal.description} display={deal.description} type="textarea" onSave={description=>save({description})}/><DealContacts deal={deal} contacts={contacts} onOpen={onOpenContact} onAdd={onAddContact} onCreate={onCreateContact} onRemove={onRemoveContact}/><DealCompany deal={deal} onOpen={onOpenCompany}/></div>}{tab==='Статистика'&&<DealStatistics deal={deal} activityCount={timeline.filter(i=>i.type==='activity').length} show={type=>{changeQuery('');setTimelineType(type);setTimelineFilterOpen(false)}}/>}{tab==='Файлы'&&<Attachments entityType="deal" entityId={deal.id} items={deal.attachments} onUploaded={onUploaded} onError={onError}/>}{tab==='Другие сделки'&&<div className="deal-related-deals"><h2>Другие сделки контакта и компании</h2>{deal.related_deals?.length?[['active','В работе'],['won','Успешные'],['lost','Потерянные']].map(([kind,label])=>{
+  {tab==='Основное'&&<div className="detail-fields deal-inline-fields"><InlineField label="Отв-ный" value={deal.owner_id} display={deal.owner_name} options={users} type="select" onSave={owner_id=>save({owner_id})}/><InlineField label="Бюджет" value={deal.amount} display={money(deal.amount)} type="number" onSave={amount=>save({amount})}/><CustomFields emptyLabel="···" fields={arrange(layout).filter(f=>!layout.hidden.includes(f.id))} onSave={onSaveField}/><InlineField label="Контакт" value={deal.contact_id} display={deal.contact_name} options={contacts} type="select" onSave={contact_id=>save({contact_id})} onOpen={deal.contact_name?()=>onOpenContact(deal.contact_id):undefined}/><InlineField label="Компания" value={deal.company_id} display={deal.company_name} options={companies} type="select" onSave={company_id=>save({company_id})} onOpen={deal.company_name?()=>onOpenCompany(deal.company_id):undefined}/>{!(deal.custom_fields||[]).some(field=>/^источник$/i.test(String(field.name).trim()))&&<InlineField label="Источник" value={deal.source} display={deal.source} onSave={source=>save({source})}/>}<InlineField label="Теги" value={deal.tags} display={deal.tags} onSave={tags=>save({tags})}/><InlineField label="Описание" value={deal.description} display={deal.description} type="textarea" onSave={description=>save({description})}/><DealContacts key={'contacts:'+deal.id} onSaveContact={saveContact} onSaveField={saveContactField} onEmail={composeEmail} onError={onError} deal={deal} contacts={contacts} onOpen={onOpenContact} onAdd={onAddContact} onCreate={onCreateContact} onRemove={onRemoveContact}/><DealCompany key={'company:'+deal.id} deal={deal} companies={companies} onOpen={onOpenCompany} onSave={save} onCreate={createCompany}/>{me.role==='admin'&&<button className="deal-add-field" onClick={()=>setNewField(true)}><Plus size={15}/> Добавить поле</button>}</div>}{tab==='Статистика'&&<DealStatistics deal={deal} activityCount={timeline.filter(i=>i.type==='activity').length} show={type=>{changeQuery('');setTimelineType(type);setTimelineFilterOpen(false)}}/>}{tab==='Файлы'&&<Attachments entityType="deal" entityId={deal.id} items={deal.attachments} onUploaded={onUploaded} onError={onError}/>}{tab==='Другие сделки'&&<div className="deal-related-deals"><h2>Другие сделки контакта и компании</h2>{deal.related_deals?.length?[['active','В работе'],['won','Успешные'],['lost','Потерянные']].map(([kind,label])=>{
     const related=deal.related_deals.filter(item=>(item.stage_kind||'active')===kind);
     if(!related.length)return null;
     return <section key={kind}><h3>{label} · {money(related.reduce((total,item)=>total+Number(item.amount||0),0))}</h3>
@@ -245,10 +256,10 @@ export default function DealPage({api,onRelatedCreate,onFieldSettings,onHistoryS
       <span role="status">{resultCount?`${activeResult+1} из ${resultCount}`:'Совпадений нет'}</span>
       <button type="button" aria-label="Предыдущее совпадение" disabled={resultCount<2} onClick={()=>selectResult(-1)}><ChevronUp size={16}/></button>
       <button type="button" aria-label="Следующее совпадение" disabled={resultCount<2} onClick={()=>selectResult(1)}><ChevronDown size={16}/></button>
-    </div>}<div className="timeline-scroll" ref={timelineScrollRef}>{deal.renewals?.map(row=><div key={row.id}><a className="sales-link" href={pathForDeal(row.id)} target="_blank" rel="noopener noreferrer">История связанной сделки · {row.name}</a>
+    </div>}{pinnedNotes.length>0&&<div className="deal-pinned-notes"><h3><Pin size={13}/> Закреплено</h3>{pinnedNotes.map((item,index)=><React.Fragment key={item.id}>{resultEntry(index,<DealNote note={item} onPin={onPinNote} formatDate={dt}/>)}</React.Fragment>)}</div>}<div className="timeline-scroll" ref={timelineScrollRef} onScroll={event=>{const el=event.currentTarget;followLatest.current=el.scrollHeight-el.scrollTop-el.clientHeight<60}}>{deal.renewals?.map(row=><div key={row.id}><a className="sales-link" href={pathForDeal(row.id)} target="_blank" rel="noopener noreferrer">История связанной сделки · {row.name}</a>
     {!!row.messages?.length&&<details><summary>Переписка · последние сообщения ({row.messages.length})</summary>
      {row.messages.map(m=><article key={m.id} style={{padding:'8px 12px',overflowWrap:'anywhere'}}>
       <small>{dt(m.created_at)} · {m.direction==='incoming'?'Входящее':'Исходящее'} {m.author}</small>
       <div><strong>{m.subject}</strong></div><div style={{whiteSpace:'pre-wrap'}}>{m.body}</div>
-     </article>)}</details>}</div>)}{pinnedNotes.length>0&&<div className="deal-pinned-notes"><h3><Pin size={13}/> Закреплено</h3>{pinnedNotes.map((item,index)=><React.Fragment key={item.id}>{resultEntry(index,<DealNote note={item} onPin={onPinNote} formatDate={dt}/>)}</React.Fragment>)}</div>}{visibleTimeline.length===0&&pinnedNotes.length===0&&<div className="deal-timeline-empty">{timeline.length===0?'История пока пуста':'Ничего не найдено'}</div>}{visibleTimeline.map((item,index)=><React.Fragment key={item.type+item.id}>{(index===0||dayKey(visibleTimeline[index-1].sort_at)!==dayKey(item.sort_at))&&<div className="date-divider">{day(item.sort_at)}</div>}{resultEntry(pinnedNotes.length+index,item.type==='task'?<TimelineTask task={item} onInspect={task=>setSelectedTask({...task,deal_name:deal.name,deal_contact_name:deal.contact_name,company_name:deal.company_name})} onComplete={onTaskComplete}/>:item.type==='communication'?<CommunicationEntry item={item}/>:item.type==='chat'?<ChatEntry item={item}/>:item.type==='email'?<DealEmail item={item} onLoadEmail={onLoadEmail} onReplyEmail={onReplyEmail} canReply={canReplyEmail&&(mail?.send_mailboxes||[]).some(box=>box.id===item.mailbox_id)}/>:item.type==='note'?<DealNote note={item} onPin={onPinNote} formatDate={dt}/>:item.type==='activity-group'?<ActivityGroup items={item.items} onOpenEntity={openEntity}/>:<ActivityEntry item={item} onOpenEntity={openEntity}/>)}</React.Fragment>)}</div><DealComposer key={deal.id} telegram={telegram} note={note} setNote={setNote} onAddNote={onAddNote} onAddCommunication={onAddCommunication} onSendEmail={onSendEmail} onSendChat={onSendChat} mail={mail} recipients={dealRecipients(deal)} colleagues={(colleagues||[]).filter(user=>!user.disabled&&Number(user.id)!==Number(me?.id))} defaultColleague={Number(deal.owner_id)!==Number(me?.id)?deal.owner_id:null} onError={onError}/></div>{selectedTask&&<TaskResultDialog task={selectedTask} onClose={()=>setSelectedTask(null)} onEdit={onTaskEdit} onDeal={onOpenDeal} onEntity={(kind,id)=>kind==='company'?onOpenCompany(id):onOpenContact(id)} onComplete={onTaskComplete} onReopen={onTaskReopen} onDelete={onTaskDelete} canDelete={canDeleteTask} canEdit={canEditTask} canCreate={canCreateTask} tasks={allTasks} moving={movingTask} onMove={moveTask}/>} {confirmDelete&&<div className="deal-delete-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)setConfirmDelete(false)}}><section className="deal-delete-confirm" role="alertdialog" aria-modal="true" aria-labelledby="delete-deal-title"><h2 id="delete-deal-title">Удалить сделку?</h2><p>«{deal.name}» исчезнет из воронки, задач и отчётов. Её можно восстановить в настройках.</p><div><button onClick={()=>setConfirmDelete(false)} disabled={deleting}>Отмена</button><button className="deal-delete-button" disabled={deleting} onClick={async()=>{setDeleting(true);try{await onDelete()}finally{setDeleting(false)}}}>{deleting?'Удаляем…':'Удалить сделку'}</button></div></section></div>}</div>;
+     </article>)}</details>}</div>)}{visibleTimeline.length===0&&pinnedNotes.length===0&&<div className="deal-timeline-empty">{timeline.length===0?'История пока пуста':'Ничего не найдено'}</div>}{visibleTimeline.map((item,index)=><React.Fragment key={item.type+item.id}>{(index===0||dayKey(visibleTimeline[index-1].sort_at)!==dayKey(item.sort_at))&&<div className="date-divider">{day(item.sort_at)}</div>}{resultEntry(pinnedNotes.length+index,item.type==='task'?<TimelineTask task={item} onInspect={task=>setSelectedTask({...task,deal_name:deal.name,deal_contact_name:deal.contact_name,company_name:deal.company_name})} onComplete={onTaskComplete}/>:item.type==='communication'?<CommunicationEntry item={item}/>:item.type==='chat'?<ChatEntry item={item}/>:item.type==='email'?<DealEmail item={item} onLoadEmail={onLoadEmail} onReplyEmail={onReplyEmail} canReply={canReplyEmail&&(mail?.send_mailboxes||[]).some(box=>box.id===item.mailbox_id)}/>:item.type==='note'?<DealNote note={item} onPin={onPinNote} formatDate={dt}/>:item.type==='activity-group'?<ActivityGroup items={item.items} onOpenEntity={openEntity}/>:<ActivityEntry item={item} onOpenEntity={openEntity}/>)}</React.Fragment>)}</div><DealComposer key={deal.id} emailRequest={emailRequest} signature={me.email_signature||''} telegram={telegram} note={note} setNote={setNote} onAddNote={onAddNote} onAddCommunication={onAddCommunication} onSendEmail={onSendEmail} onSendChat={onSendChat} mail={mail} recipients={dealRecipients(deal)} colleagues={(colleagues||[]).filter(user=>!user.disabled&&Number(user.id)!==Number(me?.id))} defaultColleague={Number(deal.owner_id)!==Number(me?.id)?deal.owner_id:null} onError={onError}/></div>{newField&&<CustomFieldEditor initial={{entity_type:'deal'}} onClose={()=>setNewField(false)} onSave={createField}/>} {selectedTask&&<TaskResultDialog task={selectedTask} onClose={()=>setSelectedTask(null)} onEdit={onTaskEdit} onDeal={onOpenDeal} onEntity={(kind,id)=>kind==='company'?onOpenCompany(id):onOpenContact(id)} onComplete={onTaskComplete} onReopen={onTaskReopen} onDelete={onTaskDelete} canDelete={canDeleteTask} canEdit={canEditTask} canCreate={canCreateTask} tasks={allTasks} moving={movingTask} onMove={moveTask}/>} {confirmDelete&&<div className="deal-delete-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)setConfirmDelete(false)}}><section className="deal-delete-confirm" role="alertdialog" aria-modal="true" aria-labelledby="delete-deal-title"><h2 id="delete-deal-title">Удалить сделку?</h2><p>«{deal.name}» исчезнет из воронки, задач и отчётов. Её можно восстановить в настройках.</p><div><button onClick={()=>setConfirmDelete(false)} disabled={deleting}>Отмена</button><button className="deal-delete-button" disabled={deleting} onClick={async()=>{setDeleting(true);try{await onDelete()}finally{setDeleting(false)}}}>{deleting?'Удаляем…':'Удалить сделку'}</button></div></section></div>}</div>;
 }

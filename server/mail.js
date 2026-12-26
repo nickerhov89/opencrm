@@ -1,3 +1,4 @@
+import {storedContactMethods} from './contact-details.js';
 import {prepareRichMail} from './rich-mail.js';
 import {enqueueAutomation} from './automations.js';
 import {assignThread,ensureThreads} from './mail-threads.js';
@@ -183,9 +184,9 @@ async function connectedAddresses(db) {
 // address → ids of its contacts and companies. Built once per sync run with one pass over both
 // tables, so linking a letter never scans the deals.
 export async function knownAddresses(db) {
-  const rows = await db.prepare("SELECT 'contact' kind,id,email FROM contacts WHERE deleted_at IS NULL AND email<>'' UNION ALL SELECT 'company' kind,id,email FROM companies WHERE deleted_at IS NULL AND email<>''").all();
+  const rows = await db.prepare("SELECT 'contact' kind,id,email,contact_methods FROM contacts WHERE deleted_at IS NULL UNION ALL SELECT 'company' kind,id,email,'[]'::jsonb contact_methods FROM companies WHERE deleted_at IS NULL AND email<>''").all();
   const index = new Map();
-  for (const row of rows) for (const address of lower(row.email).split(/[,;\s]+/)) {
+  for (const row of rows) for (const address of [...lower(row.email).split(/[,;\s]+/),...storedContactMethods(row.contact_methods).filter(item=>item.kind==='email').map(item=>lower(item.value))]) {
     if (!address.includes('@')) continue;
     if (!index.has(address)) index.set(address, {contacts: [], companies: []});
     index.get(address)[row.kind === 'contact' ? 'contacts' : 'companies'].push(Number(row.id));
@@ -209,9 +210,9 @@ export async function letterDirection(db, letter, dealId, own) {
   const from = lower(letter.from_address);
   if (own.has(from)) return 'outgoing';
   if (!dealId) return 'incoming';
-  const rows = await db.prepare(`SELECT c.email FROM contacts c WHERE c.deleted_at IS NULL AND (c.id IN (SELECT dc.contact_id FROM deal_contacts dc WHERE dc.deal_id=?) OR c.id=(SELECT d.contact_id FROM deals d WHERE d.id=?))
-    UNION ALL SELECT co.email FROM companies co JOIN deals d ON d.company_id=co.id WHERE d.id=? AND co.deleted_at IS NULL`).all(dealId, dealId, dealId);
-  const client = new Set(rows.flatMap(row => lower(row.email).split(/[,;\s]+/)).filter(address => address.includes('@')));
+  const rows = await db.prepare(`SELECT c.email,c.contact_methods FROM contacts c WHERE c.deleted_at IS NULL AND (c.id IN (SELECT dc.contact_id FROM deal_contacts dc WHERE dc.deal_id=?) OR c.id=(SELECT d.contact_id FROM deals d WHERE d.id=?))
+    UNION ALL SELECT co.email,'[]'::jsonb contact_methods FROM companies co JOIN deals d ON d.company_id=co.id WHERE d.id=? AND co.deleted_at IS NULL`).all(dealId, dealId, dealId);
+  const client = new Set(rows.flatMap(row => [...lower(row.email).split(/[,;\s]+/),...storedContactMethods(row.contact_methods).filter(item=>item.kind==='email').map(item=>lower(item.value))]).filter(address => address.includes('@')));
   if (client.has(from)) return 'incoming';
   const domain = domainOf(from);
   return domain && !publicDomains.has(domain) && [...client].some(address => domainOf(address) === domain) ? 'incoming' : 'outgoing';
